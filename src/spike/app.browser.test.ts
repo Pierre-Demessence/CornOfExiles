@@ -1,5 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
+import { buildKind, FULL } from '@/crowd/kind';
+import { CROWD_KINDS } from '@/crowd/kinds';
+import { MARKER_TRIANGLES } from '@/crowd/marker';
+import { kindCounts } from '@/crowd/pack';
+
 import type { SpikeHandle } from './app';
 import type { Outcome, RunResult } from './result';
 
@@ -29,6 +34,17 @@ afterEach(() => {
 function mount(search: string): SpikeHandle {
   handle = mountSpike(root, search, SIZE);
   return handle;
+}
+
+/** The ground's two triangles and the background's one. */
+const BARE_TRIANGLES = 3;
+/** The crowd is drawn twice: in the view and in the sun's shadow pass. */
+const CROWD_PASSES = 2;
+
+/** The triangles a crowd of `crowd` adds to a frame, from the kinds' builders. */
+function crowdTriangles(crowd: number): number {
+  const counts = kindCounts(crowd);
+  return CROWD_PASSES * CROWD_KINDS.reduce((sum, kind, index) => sum + counts[index]! * buildKind(kind, FULL).triangles, 0);
 }
 
 function resultOf(outcome: Outcome): RunResult {
@@ -81,8 +97,8 @@ describe('the spike page on this machine\'s WebGPU device', () => {
     expect(result.measureMs).toBe(1000);
     expect(result.warmupMs).toBe(300);
     expect(result.loopMs).toBeGreaterThan(0);
-    // The ground's two triangles and the background's one.
-    expect(result.counts.frameTriangles).toBe(3);
+    // The bare scene, the target's marker and the default crowd of 300 in both passes.
+    expect(result.counts.frameTriangles).toBe(BARE_TRIANGLES + MARKER_TRIANGLES + crowdTriangles(300));
     expect(result.counted).toBe(true);
     expect(JSON.parse(JSON.stringify(window.__spike?.outcome))).toEqual({ kind: 'result', result });
   });
@@ -98,6 +114,25 @@ describe('the spike page on this machine\'s WebGPU device', () => {
     expect(result.incompleteFrames).toBe(0);
     expect(result.low1Fps).toBeGreaterThan(0);
     expect(result.counted).toBe(true);
+  });
+
+  it('draws the crowd in six draws whatever its size: three kinds, in the view and the shadow pass (AC6)', async () => {
+    const runOf = async (crowd: number): Promise<RunResult> => {
+      const result = resultOf(await mount(`?${SHORT}&crowd=${crowd}&labels=0&effects=0`).outcome);
+      handle?.dispose();
+      handle = undefined;
+      return result;
+    };
+    const none = await runOf(0);
+    const few = await runOf(30);
+    const full = await runOf(300);
+
+    expect(none.counts.frameTriangles).toBe(BARE_TRIANGLES + MARKER_TRIANGLES);
+    const added = (run: RunResult, count: 'frameDraws' | 'frameTriangles'): number => (run.counts[count] ?? Number.NaN) - (none.counts[count] ?? Number.NaN);
+    expect(added(few, 'frameDraws')).toBe(6);
+    expect(added(full, 'frameDraws')).toBe(6);
+    expect(added(few, 'frameTriangles')).toBe(crowdTriangles(30));
+    expect(added(full, 'frameTriangles')).toBe(crowdTriangles(300));
   });
 
   it('draws a cleared canvas only for the sync check, and echoes the switches in its result', async () => {

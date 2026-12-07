@@ -90,7 +90,7 @@ Out of scope: input, game rules, a hero model, item models beyond the gem, sound
 
 ## Checklist
 
-Status: M1.1 to M1.3 done; next is M1.4.
+Status: M1.1 to M1.4 done; next is M1.5.
 
 Launch condition: no game and no Wallpaper Engine running, and nobody using the PC while the bench opens visible browser windows (a few minutes in M1.2, about ten in M1.7). Each item updates `AGENTS.md`'s commands and layout for what it adds.
 
@@ -128,10 +128,13 @@ Launch condition: no game and no Wallpaper Engine running, and nobody using the 
 
 ### M1.4 Enemy kinds and the cpu way
 
-- [ ] `src/crowd/`: the three kinds' piece builders, motion tables and cut ladders, the TypeScript evaluator, the crowd pass and its material, the target marker; shadows on.
-- [ ] Check AC6 with a unit and a browser test; look at headless screenshots of a walk, an attack and a hit.
+- [x] `src/crowd/`: the three kinds' piece builders, motion tables and cut ladders, the TypeScript evaluator, the crowd pass and its material, the target marker; shadows on.
+- [x] Check AC6 with a unit and a browser test; look at headless screenshots of a walk, an attack and a hit.
 - Visible after: the spike page shows 300 enemies chasing a marker, with shadows.
 - Needs you: nothing.
+- Decided during the run: the motion curves, which M1.5's TSL evaluator must copy. A piece turns by `Rx · Ry · Rz` (Three.js's Euler order `XYZ`) about its pivot, with axes and pivots of the rest pose in model space, after its parent. An attack's curve runs from rest at 0 s through its four keys (at the kind's four key times, `attackTimes`) back to rest at 0.8 s, and a hit's from rest through its three keys back to rest at 0.4 s, with smoothstep easing on each segment; a walk channel is packed as the coefficients of sin θ, cos θ, sin 2θ and cos 2θ (θ = 2π × gait phase). The reference M1.5 copies is `poseMatrices` and `locate` in `src/crowd/evaluate.ts`: a time falls in the first segment whose end it is below (`t < end`), five segments for the attack and four for the hit, eased by smoothstep of the share u through the segment; the placement scales, then turns by the facing about +Y, taking (0, 0, 1) to (sin f, 0, cos f), then moves to (x, 0, z); the walk terms are multiplied by the gait weight; and the gait phase, a sum that grows without end, is wrapped to its fraction before the 2π, in the `cpu` way too, so the GPU must wrap it the same way (`fract`) to stay accurate in 32-bit floats. Why: the plan's "four keys over 0.8 s, eased" then starts and ends every move at rest, so a move never jumps. The alternative, four free keys spanning the whole move, lets a move start away from rest. To change it, edit `channelAngles` and `poseMatrices` in `src/crowd/evaluate.ts` and `packMotion` in `src/crowd/motion.ts` (and M1.5's TSL copy).
+- Decided during the run: each kind has three shape detail levels and its merge rungs in `src/crowd/{skeleton,spider,golem}.ts` (`DETAIL`, `merges`); `cutLadder` in `src/crowd/kind.ts` lowers detail then merges (or the reverse), and both orders end at six pieces and 920, 986 and 960 triangles (skeleton, spider, golem). Full detail: 2,348, 1,906 and 3,380 triangles, within 6% of the table. A merged piece's shapes follow the piece it joins (spider: leg tips into legs, fangs into the body, neighbouring legs into pairs). The alternative, a ladder of finer steps, costs more bench runs in M1.7. To change it, edit those arrays.
+- Decided during the run: a dev-only page, `crowd-gallery.html` with `src/crowd/gallery.ts`, shows each kind posed (`?show=walk|attack|hit`) or looping (`?mode=loop`) close up; it is not a build input, so the bench never loads it. Enemies also receive shadows (`receiveShadow`), and the renderer's shadow map is on in `createRenderer`. The target marker is a gold ring and a floating crystal, unlit (`src/crowd/marker.ts`). To change them, edit those files.
 
 ### M1.5 The gpu way
 

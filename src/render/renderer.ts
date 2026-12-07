@@ -63,6 +63,8 @@ export async function createRenderer(canvas: HTMLCanvasElement, options: Rendere
     void renderer.dispose();
     throw new SpikeFailure(problem.code, problem.message);
   }
+  // Only enemies cast shadows; the ground receives them.
+  renderer.shadowMap.enabled = true;
   renderer.setPixelRatio(1);
   renderer.setSize(width, height, false);
   const device = backend.device;

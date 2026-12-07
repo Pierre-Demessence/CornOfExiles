@@ -7,6 +7,9 @@ import { Color, PerspectiveCamera, Scene } from 'three/webgpu';
 
 import type { TickContext } from '@/world/context';
 
+import { createMarkerPass } from '@/crowd/marker';
+import { kindCounts } from '@/crowd/pack';
+import { CrowdPass } from '@/crowd/pass';
 import { syncThreeCamera } from '@/render/camera';
 import { threeFrameScheduler } from '@/render/frame-loop';
 import { createGround } from '@/render/ground';
@@ -70,8 +73,9 @@ export function mountSpike(root: HTMLElement, search: string, options: SpikeOpti
   let disposed = false;
   let finished = false;
   const cleanups: (() => void)[] = [];
+  // Last in, first out: what was made after the renderer (the crowd, the marker, the loop) goes before it.
   const runCleanups = (): void => {
-    for (const cleanup of cleanups.splice(0))
+    for (const cleanup of cleanups.splice(0).reverse())
       cleanup();
   };
 
@@ -123,9 +127,16 @@ export function mountSpike(root: HTMLElement, search: string, options: SpikeOpti
     const scene = new Scene();
     scene.background = new Color('#101216');
     const sun = createSun();
+    // The cleared canvas of the sync check draws nothing: no ground, no crowd, no marker.
+    const crowd = switches.clear ? undefined : new CrowdPass(kindCounts(switches.values.crowd));
+    const marker = switches.clear ? undefined : createMarkerPass();
     if (!switches.clear) {
-      scene.add(createGround(), sun.light, sun.light.target, sun.fill);
+      scene.add(createGround(), sun.light, sun.light.target, sun.fill, ...crowd!.meshes);
     }
+    cleanups.push(() => {
+      marker?.dispose(scene);
+      crowd?.dispose();
+    });
     const threeCamera = new PerspectiveCamera();
     const readout = switches.stats ? createReadout(overlay, chip, switches.way, 'webgpu') : undefined;
     cleanups.push(() => readout?.dispose());
@@ -154,9 +165,14 @@ export function mountSpike(root: HTMLElement, search: string, options: SpikeOpti
       if (position)
         sun.follow(position.x, position.y, position.z);
       syncThreeCamera(readCamera(spike.world, spike.camera), threeCamera);
+      crowd?.update(spike.world);
+      marker?.render({ graph: scene, world: spike.world });
       renderer.render(scene, threeCamera);
     };
 
+    // The crowd's counts and the marker are in place before the shaders compile, so all of them compile.
+    crowd?.update(spike.world);
+    marker?.render({ graph: scene, world: spike.world });
     await renderer.compileAsync(scene, threeCamera);
     if (disposed) {
       runCleanups();

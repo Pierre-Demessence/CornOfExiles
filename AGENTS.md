@@ -22,6 +22,7 @@ Run lint, test and build before considering work done. On Windows, run Vitest fr
 
 - `src/main.ts`: entry point of `index.html`, the template's page until M2.1 makes it the game.
 - `spike.html` and `src/spike/`: the spike page of M1: URL switches (`switches.ts`), the run and its phases (`app.ts`, `timing.ts`), the result the bench reads (`result.ts`, `publish.ts`) and the speed readout. `src/render/`: the renderer (WebGPU only, MSAA 4x, 3840 x 2160 buffer), ground, sun, camera copy and frame loop. `src/world/`: the ECS world (`world.ts` builds it and orders the systems): components (`components.ts`), enemy kinds, seeded spawning of enemies and items (`spawn.ts`), the target's figure-eight (`path.ts`, `target.ts`), the enemy systems (`script.ts` attack and hit times, `steering.ts`, `push-apart.ts`, `pose.ts`), and the camera rig (`camera-rig.ts`).
+- `src/crowd/`: how enemies look and move. The three kinds (`skeleton.ts`, `spider.ts`, `golem.ts`, listed in `kinds.ts` in the order of `ENEMY_KINDS`), each with its piece builder, its motion table (plain data, packed by `motion.ts` for both ways) and its cut ladder (`kind.ts`); the shapes they are built from (`shapes.ts`); the `cpu` way's evaluator (`evaluate.ts`) and its dense packing of the enemies per kind (`pack.ts`); the crowd pass and its material, one instanced mesh per kind (`pass.ts`); the target marker (`marker.ts`). `crowd-gallery.html` and `gallery.ts`: a dev-only page (served by `npm run dev`, not built) that shows each kind posed or moving close up.
 - `bench/`: the bench CLI (`bench.ts`), the idle check copied from CorniSand (`gpu-check.ts`, `idle.ts`, `gpu-engines.ps1`), the pure measuring code (`measure.ts`), `gpu-adapters.ps1`, and the log `results.jsonl` (`merge=union` in `.gitattributes`).
 - `src/style.css`: global styles and color tokens (`--color-bg`, `--color-text`, `--color-muted`, `--color-accent`), light and dark.
 - `index.html`: Vite HTML entry; `%APP_NAME%` is replaced from `brand.json` at build time.
@@ -29,7 +30,7 @@ Run lint, test and build before considering work done. On Windows, run Vitest fr
 
 ## Conventions
 
-- Colors come from the tokens in `src/style.css`, which follow the OS dark mode; never hard-code a color.
+- Colors come from the tokens in `src/style.css`, which follow the OS dark mode; never hard-code a color. Art made by code (the ground, the enemies) keeps its colours in its own module.
 - Import from `@/…` instead of long relative paths.
 - Co-locate tests with source as `<name>.test.ts`. Tests that need real layout or WebGPU go in `<name>.browser.test.ts` and run in headless Chromium (install it once with `npx playwright install chromium`); jsdom computes no layout. Failed browser tests leave screenshots in `test-failures/` (ignored by git).
 - 2-space indent, single quotes, semicolons (enforced by ESLint).
