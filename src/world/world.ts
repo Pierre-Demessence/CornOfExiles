@@ -1,42 +1,74 @@
-import type { EntityId, TagDef } from '@pierre/ecs';
+import type { EntityId } from '@pierre/ecs';
 
 import { EcsWorld, Scheduler } from '@pierre/ecs';
 import { Camera3DDef, makeCamera3D, makeCameraRigSystem, makeOrbitRig, OrbitRigDef } from '@pierre/ecs/modules/camera-3d';
-import { Position3DDef, Rotation3DDef } from '@pierre/ecs/modules/transform-3d';
+import { makeVelocityIntegration3DSystem } from '@pierre/ecs/modules/motion-3d';
+import { ContinuousHashGrid2D } from '@pierre/ecs/modules/spatial';
+import { Position3DDef, Rotation3DDef, Velocity3DDef } from '@pierre/ecs/modules/transform-3d';
+
+import type { TickContext } from './context';
 
 import { CAMERA_DISTANCE_M, CAMERA_FOV_DEG, CAMERA_PITCH_DEG } from './camera-rig';
+import { CameraTag, ClockDef, EnemyDef, EnemyTag, ItemDef, PathWalkerDef, PoseDef, TargetTag } from './components';
+import { makePoseSystem } from './pose';
+import { makePushApartSystem } from './push-apart';
+import { makeScriptSystem } from './script';
+import { ITEM_COUNT, spawnEnemies, spawnItems, stableArea } from './spawn';
+import { GRID_CELL_M, makeSteeringSystem } from './steering';
+import { makeClockSystem, makeTargetPathSystem } from './target';
 
-// Tag names share the save namespace with component names, so neither is the bare 'camera3d' or 'target'.
-export const CameraTag: TagDef = { name: 'spikeCamera' };
-export const TargetTag: TagDef = { name: 'spikeTarget' };
-
-export interface TickContext {
-  dtMs: number;
-  world: EcsWorld;
+export interface SpikeWorldOptions {
+  /** How many enemies spawn (the page's `crowd`). */
+  crowd: number;
+  /** Whether the 500 items spawn (the page's `labels`). */
+  items: boolean;
+  /** The page's `?seed=`: fixes spawns, scales, item spots and names, and each enemy's attack and hit times. */
+  seed: number;
 }
+
+export const DEFAULT_WORLD_OPTIONS: SpikeWorldOptions = { crowd: 300, items: true, seed: 1 };
+
+/** Metres kept clear of the screen's edges around the items, for the label above each. */
+const ITEM_MARGIN_M = 1;
 
 export interface SpikeWorld {
   camera: EntityId;
+  clock: EntityId;
+  enemies: EntityId[];
+  items: EntityId[];
   scheduler: Scheduler<TickContext>;
   target: EntityId;
   world: EcsWorld;
 }
 
 /**
- * The world of the spike page: the target the camera follows (still until M1.3 gives it a path) and the camera with
- * its orbit rig. Enemies, items and spell fields join it in later items.
+ * The world of the spike page: the target walking its figure-eight, the camera following it, the enemies chasing it
+ * and the items on the ground. Spell fields join it in a later item. A step of `dtMs` is made by running the
+ * scheduler with a `TickContext`.
  */
-export function createSpikeWorld(viewportW: number, viewportH: number): SpikeWorld {
+export function createSpikeWorld(viewportW: number, viewportH: number, options: SpikeWorldOptions = DEFAULT_WORLD_OPTIONS): SpikeWorld {
   const world = new EcsWorld();
   world.registerComponent(Position3DDef);
   world.registerComponent(Rotation3DDef);
+  world.registerComponent(Velocity3DDef);
   world.registerComponent(Camera3DDef);
   world.registerComponent(OrbitRigDef);
+  world.registerComponent(EnemyDef);
+  world.registerComponent(PoseDef);
+  world.registerComponent(ItemDef);
+  world.registerComponent(PathWalkerDef);
+  world.registerComponent(ClockDef);
   world.registerTag(CameraTag);
   world.registerTag(TargetTag);
+  world.registerTag(EnemyTag);
+
+  const clock = world.createEntity();
+  world.getStore(ClockDef).set(clock, { seconds: 0, seed: options.seed });
 
   const target = world.createEntity();
   world.getStore(Position3DDef).set(target, { x: 0, y: 0, z: 0 });
+  world.getStore(Velocity3DDef).set(target, { vx: 0, vy: 0, vz: 0 });
+  world.getStore(PathWalkerDef).set(target, { distance: 0 });
   world.getTag(TargetTag).add(target);
 
   // Orbit rig, no smoothing: the camera stays at the same offset from the target, so the fields' screen shares stay constant.
@@ -58,7 +90,29 @@ export function createSpikeWorld(viewportW: number, viewportH: number): SpikeWor
   }));
   world.getTag(CameraTag).add(camera);
 
+  const enemies = spawnEnemies(world, options.seed, options.crowd);
+  const items = options.items ? spawnItems(world, options.seed, ITEM_COUNT, stableArea(viewportW / viewportH, ITEM_MARGIN_M)) : [];
+
+  const grid = new ContinuousHashGrid2D(GRID_CELL_M);
+  const positions = world.getStore(Position3DDef);
+  for (const id of enemies) {
+    const { x, z } = positions.get(id)!;
+    grid.add(id, x, z);
+  }
+
   const scheduler = new Scheduler<TickContext>();
-  scheduler.add(makeCameraRigSystem<TickContext>({ cameraTag: CameraTag, targetTag: TargetTag }));
-  return { camera, scheduler, target, world };
+  scheduler.add(makeClockSystem(clock));
+  scheduler.add(makeTargetPathSystem(target));
+  scheduler.add(makeCameraRigSystem<TickContext>({ cameraTag: CameraTag, runAfter: ['target-path'], targetTag: TargetTag }));
+  scheduler.add(makeScriptSystem(clock));
+  scheduler.add(makeSteeringSystem(target, grid));
+  scheduler.add(makeVelocityIntegration3DSystem<TickContext>({
+    name: 'enemy-move',
+    onMove: (_ctx, id, prev, next) => grid.move(id, prev.x, prev.z, next.x, next.z),
+    runAfter: ['enemy-steer'],
+    tag: EnemyTag,
+  }));
+  scheduler.add(makePushApartSystem(grid));
+  scheduler.add(makePoseSystem(target));
+  return { camera, clock, enemies, items, scheduler, target, world };
 }

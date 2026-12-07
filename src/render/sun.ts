@@ -1,6 +1,6 @@
 import { DirectionalLight, HemisphereLight } from 'three/webgpu';
 
-/** Half the side of the square the sun's shadow map covers around the target, in metres: the camera's view of the ground. */
+/** Half the side of the square the sun's shadow map covers around the target, in metres: the crowd (within about 16 m of the target), since only enemies cast shadows. */
 const SHADOW_HALF_M = 30;
 const SUN_DISTANCE_M = 60;
 

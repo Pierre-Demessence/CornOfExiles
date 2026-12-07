@@ -5,7 +5,7 @@ import { AnimationFrameTickSource } from '@pierre/ecs/modules/tick';
 import { Position3DDef } from '@pierre/ecs/modules/transform-3d';
 import { Color, PerspectiveCamera, Scene } from 'three/webgpu';
 
-import type { TickContext } from '@/world/world';
+import type { TickContext } from '@/world/context';
 
 import { syncThreeCamera } from '@/render/camera';
 import { threeFrameScheduler } from '@/render/frame-loop';
@@ -119,7 +119,7 @@ export function mountSpike(root: HTMLElement, search: string, options: SpikeOpti
 
     const width = options.width ?? canvas.width;
     const height = options.height ?? canvas.height;
-    const spike = createSpikeWorld(width, height);
+    const spike = createSpikeWorld(width, height, { crowd: switches.values.crowd, items: switches.values.labels, seed: switches.values.seed });
     const scene = new Scene();
     scene.background = new Color('#101216');
     const sun = createSun();

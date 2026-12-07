@@ -21,7 +21,7 @@ Run lint, test and build before considering work done. On Windows, run Vitest fr
 ## Layout
 
 - `src/main.ts`: entry point of `index.html`, the template's page until M2.1 makes it the game.
-- `spike.html` and `src/spike/`: the spike page of M1: URL switches (`switches.ts`), the run and its phases (`app.ts`, `timing.ts`), the result the bench reads (`result.ts`, `publish.ts`) and the speed readout. `src/render/`: the renderer (WebGPU only, MSAA 4x, 3840 x 2160 buffer), ground, sun, camera copy and frame loop. `src/world/`: the ECS world and the camera rig.
+- `spike.html` and `src/spike/`: the spike page of M1: URL switches (`switches.ts`), the run and its phases (`app.ts`, `timing.ts`), the result the bench reads (`result.ts`, `publish.ts`) and the speed readout. `src/render/`: the renderer (WebGPU only, MSAA 4x, 3840 x 2160 buffer), ground, sun, camera copy and frame loop. `src/world/`: the ECS world (`world.ts` builds it and orders the systems): components (`components.ts`), enemy kinds, seeded spawning of enemies and items (`spawn.ts`), the target's figure-eight (`path.ts`, `target.ts`), the enemy systems (`script.ts` attack and hit times, `steering.ts`, `push-apart.ts`, `pose.ts`), and the camera rig (`camera-rig.ts`).
 - `bench/`: the bench CLI (`bench.ts`), the idle check copied from CorniSand (`gpu-check.ts`, `idle.ts`, `gpu-engines.ps1`), the pure measuring code (`measure.ts`), `gpu-adapters.ps1`, and the log `results.jsonl` (`merge=union` in `.gitattributes`).
 - `src/style.css`: global styles and color tokens (`--color-bg`, `--color-text`, `--color-muted`, `--color-accent`), light and dark.
 - `index.html`: Vite HTML entry; `%APP_NAME%` is replaced from `brand.json` at build time.

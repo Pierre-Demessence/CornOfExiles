@@ -90,7 +90,7 @@ Out of scope: input, game rules, a hero model, item models beyond the gem, sound
 
 ## Checklist
 
-Status: M1.1 and M1.2 done; next is M1.3.
+Status: M1.1 to M1.3 done; next is M1.4.
 
 Launch condition: no game and no Wallpaper Engine running, and nobody using the PC while the bench opens visible browser windows (a few minutes in M1.2, about ten in M1.7). Each item updates `AGENTS.md`'s commands and layout for what it adds.
 
@@ -118,10 +118,13 @@ Launch condition: no game and no Wallpaper Engine running, and nobody using the 
 
 ### M1.3 World and script
 
-- [ ] `src/world/`: components, seeded spawning, the target's path, attack and hit times, steering, push-apart, stepping.
-- [ ] Check AC7 with unit tests.
+- [x] `src/world/`: components, seeded spawning, the target's path, attack and hit times, steering, push-apart, stepping.
+- [x] Check AC7 with unit tests.
 - Visible after: nothing: no enemy is drawn yet.
 - Needs you: nothing.
+- Decided during the run: an enemy's radius is its kind's radius times its seeded scale, and the target is a point that enemies do not push away (no hero disc). Why: the plan fixes the kinds' radii but also the ±8% scale, and nothing in M1 needs a hero body. To change it, edit `spawnEnemies` in `src/world/spawn.ts` (radius) or add the target as a fixed disc in `src/world/push-apart.ts`.
+- Decided during the run: 300 enemies of these radii cover 458 m² of footprint, more than the 452 m² of the 12 m spawn disc, so the spawn overlaps and the crowd settles into a blob of about 14 m radius. To keep four push-apart passes enough (AC7: no overlap above 10% of the smaller radius from 10 s on), an enemy slows to 25% of its speed when a neighbour is in its way and within 0.25 m (or two steps, if more) of touching (`FREE_FLOOR`, `MARGIN_M`, `IN_THE_WAY` in `src/world/steering.ts`), and the push moves each pair 1.4 times the overlap (`RELAX` in `src/world/push-apart.ts`). The overlap check passes for seeds 1 and 5 at 60 fps, constant 4, 33 and 50 ms frames and an uneven 6 to 50 ms pattern. The price: the pressed crowd mostly stands. Measured from 10 to 15 s at 60 fps, only about 2% of the enemies ever reach a gait weight of 0.5 (a stride; seeds 1 to 3), and 46% to 57% sit at 0.15 or more at any moment (seeds 1 to 4) (a creep, the floor's 0.25 of full speed); the rest stand in the pile. So a majority does not walk at full stride, and M1.7's look check will show a pile around the target with a few enemies striding at its edge. `world.test.ts` asserts every enemy reaches 0.15 within 15 s, a creeping share above 30% and at least 3 striders. The alternative, a higher floor, lets more enemies walk but fails the overlap check (measured: a floor of 35% overlaps by up to 16%, of 60% by up to 38%). To change it, raise `FREE_FLOOR` and `PUSH_PASSES` together and rerun `src/world/world.test.ts`.
+- Decided during the run: the camera's distance is 48 m, up from 35 m (`CAMERA_DISTANCE_M` in `src/world/camera-rig.ts`; pitch 55° and field of view 40° stay). Measured over 30 s runs of the 300 enemies, the crowd's centres, relative to the target, reach about 15.7 m toward the viewer and 16 m away from it, and the view needs 44.3 m at 60 fps and 46.7 m at the page's 50 ms cap; at 35 m the ground in view reaches only 12.4 m below the target and 20.9 m above it, and the crowd was out of view in most frames. 48 m leaves about 3% over the 50 ms case. `world.test.ts` checks every enemy centre against `groundFootprint` in every frame of each run. The items lie in the part of the view that holds along the whole path, shrunk by 1 m (`stableArea` in `src/world/spawn.ts`), so they move with the distance. M1.6 checks the items and the fields against it.
 
 ### M1.4 Enemy kinds and the cpu way
 
@@ -140,7 +143,7 @@ Launch condition: no game and no Wallpaper Engine running, and nobody using the 
 ### M1.6 Labels and spell fields
 
 - [ ] `src/labels/` (placement, overlay, gems) and `src/effects/` (fields and their material).
-- [ ] Check AC5, AC9 and AC10 with unit and browser tests; look at a headless screenshot at full density.
+- [ ] Check AC5, AC9 and AC10 with unit and browser tests; tune `CAMERA_DISTANCE_M` until the crowd, the items and the fields stay in view (AC5); look at a headless screenshot at full density.
 - Visible after: the spike page shows 500 labels and five spell fields over the crowd.
 - Needs you: nothing.
 
