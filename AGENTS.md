@@ -10,7 +10,8 @@ Agent operating notes for **Corn of Exiles**: a 3D action RPG in the style of Di
 
 ## Commands
 
-- Dev server: `npm run dev` (port 5182, strict). Preview of the build: `npm run preview` (port 5183, strict).
+- Dev server: `npm run dev` (port 5182, strict); the spike page is `/spike.html`. Preview of the build: `npm run preview` (port 5183, strict).
+- Bench: `npm run bench` opens visible browser windows and logs to `bench/results.jsonl`; close Wallpaper Engine first and leave the PC alone. Its options are in the header of `bench/bench.ts`.
 - Build: `npm run build` (runs `tsc -b`, then `vite build`)
 - Lint: `npm run lint` / `npm run lint:fix`
 - Test: `npm test` / `npm run test:watch` / `npm run test:coverage`. The `unit` project runs `src/**/*.test.ts` and `bench/**/*.test.ts` in jsdom; the `browser-webgpu` project runs `src/**/*.browser.test.ts` in headless Chromium with WebGPU, and needs a real GPU, so CI runs only `npm test -- --project unit`.
@@ -19,9 +20,10 @@ Run lint, test and build before considering work done. On Windows, run Vitest fr
 
 ## Layout
 
-- `src/main.ts`: entry point of `index.html`; mounts into `#app`.
+- `src/main.ts`: entry point of `index.html`, the template's page until M2.1 makes it the game.
+- `spike.html` and `src/spike/`: the spike page of M1: URL switches (`switches.ts`), the run and its phases (`app.ts`, `timing.ts`), the result the bench reads (`result.ts`, `publish.ts`) and the speed readout. `src/render/`: the renderer (WebGPU only, MSAA 4x, 3840 x 2160 buffer), ground, sun, camera copy and frame loop. `src/world/`: the ECS world and the camera rig.
+- `bench/`: the bench CLI (`bench.ts`), the idle check copied from CorniSand (`gpu-check.ts`, `idle.ts`, `gpu-engines.ps1`), the pure measuring code (`measure.ts`), `gpu-adapters.ps1`, and the log `results.jsonl` (`merge=union` in `.gitattributes`).
 - `src/style.css`: global styles and color tokens (`--color-bg`, `--color-text`, `--color-muted`, `--color-accent`), light and dark.
-- `src/example.ts`, `src/example.test.ts`, `src/example.browser.test.ts`: the template's samples; replace them.
 - `index.html`: Vite HTML entry; `%APP_NAME%` is replaced from `brand.json` at build time.
 - `.github/workflows/ci.yml`: lint, unit tests and build, with the engine checked out beside the game at a pinned commit (`ref:`); bump it when the game moves to a newer engine commit.
 

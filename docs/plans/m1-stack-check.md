@@ -90,7 +90,7 @@ Out of scope: input, game rules, a hero model, item models beyond the gem, sound
 
 ## Checklist
 
-Status: M1.1 done; next is M1.2.
+Status: M1.1 and M1.2 done; next is M1.3.
 
 Launch condition: no game and no Wallpaper Engine running, and nobody using the PC while the bench opens visible browser windows (a few minutes in M1.2, about ten in M1.7). Each item updates `AGENTS.md`'s commands and layout for what it adds.
 
@@ -105,11 +105,16 @@ Launch condition: no game and no Wallpaper Engine running, and nobody using the 
 
 ### M1.2 Page shell and bench
 
-- [ ] `spike.html`, added to the build's inputs (Vite's multi-page setup), and `src/spike/` (switches, run mode, timing, result, readout), `src/render/` (renderer, ground, sun), `src/world/` (world, camera rig); the template's example files go.
-- [ ] `bench/` as designed, its pure parts unit-tested (sync verdict, chip match, slow-down, error handling, margin, table, winner); `npm run bench`; `.gitattributes` gets `bench/results.jsonl merge=union`.
-- [ ] Check AC2–AC4 with unit tests and browser tests with short phases, and that `npm run build` emits `dist/spike.html`; run a narrowed bench on the bare ground, full speed and slowed, on each chip, which also proves the chip switch and the sync flags in a visible window; look at a headless screenshot of the page.
+- [x] `spike.html`, added to the build's inputs (Vite's multi-page setup), and `src/spike/` (switches, run mode, timing, result, readout), `src/render/` (renderer, ground, sun), `src/world/` (world, camera rig); the template's example files go.
+- [x] `bench/` as designed, its pure parts unit-tested (sync verdict, chip match, slow-down, error handling, margin, table, winner); `npm run bench`; `.gitattributes` gets `bench/results.jsonl merge=union`.
+- [x] Check AC2–AC4 with unit tests and browser tests with short phases, and that `npm run build` emits `dist/spike.html`; run a narrowed bench on the bare ground, full speed and slowed, on each chip, which also proves the chip switch and the sync flags in a visible window; look at a headless screenshot of the page.
 - Visible after: <http://localhost:5182/spike.html> shows the ground and a speed readout; `npm run bench` opens browser windows and prints a table.
 - Needs you: nothing. If the integrated chip cannot be chosen in a visible window, its run is logged as not run with the reason, and the final report says so.
+- Decided during the run: the page's frame loop runs on Three.js's own animation loop, handed to the engine's `AnimationFrameTickSource` as its `raf` (`src/render/frame-loop.ts`), instead of the tick source's own `requestAnimationFrame`. Why: only Three.js's loop advances its node frame, which the sun's per-frame light update and the GPU timestamps' frame ids depend on, and it resets `renderer.info` (the Scene note's reset is then automatic). The alternative, calling the renderer's private `_nodes.nodeFrame.update()` each frame, reaches into internals. To change it, replace `threeFrameScheduler` in `src/spike/app.ts` and call that update before each render.
+- Decided during the run: GPU timestamps (`trackTimestamp`) are on only for `timing=split` runs, so a `deltas` run pays for no queries. To change it, pass `trackTimestamp: true` in `createRenderer`'s call in `src/spike/app.ts`.
+- Decided during the run: the bench stops (a refusal, no line) when the page reports an error, or when the RTX 4080 cannot be chosen (no adapter starts WebGPU, or a window lands on another chip), but logs the integrated chip's runs as not run in those two cases and goes on (`chipProblemAction` in `bench/measure.ts`). `npm run bench` builds with Vite's API (`build()`, no `tsc -b`, which `npm run build` already runs) and serves with `preview()`. To change either, edit `main()` in `bench/bench.ts`.
+- Decided during the run: `build.chunkSizeWarningLimit` is 1200 in `vite.config.ts`. Why: `three` is one chunk of about 880 kB in the spike page, and Vite's 500 kB warning would repeat at every bench build and `npm run build`. To change it, delete the `build` block.
+- Decided during the run: the copied idle code lives in `bench/gpu-check.ts` (the pure functions and constants, with `gpu-check.test.ts`) and `bench/idle.ts` (`sampleGpu`, `busyReason`, `requireIdle`, `Refusal`, `sleep`), not in `bench/bench-log.ts` and `bench/bench.ts` as the Design text says, which names CorniSand's files. `bench/measure.ts` holds the new pure code and `bench/bench.ts` the CLI. To change it, move the exports and fix the imports.
 
 ### M1.3 World and script
 

@@ -29,6 +29,15 @@ export default defineConfig({
   optimizeDeps: {
     include: ['three/tsl', 'three/webgpu'],
   },
+  build: {
+    // Three.js is one chunk of the spike page; the warning would only repeat at every bench build.
+    chunkSizeWarningLimit: 1200,
+  },
+  // spike.html is the spike page of M1; index.html stays the template's page until M2.1 makes it the game.
+  input: {
+    main: resolve(import.meta.dirname, 'index.html'),
+    spike: resolve(import.meta.dirname, 'spike.html'),
+  },
   server: {
     // ProcPlanet uses 5181.
     port: 5182,

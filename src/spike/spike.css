@@ -1,0 +1,39 @@
+/* The spike page is desktop only: one 16:9 canvas scaled to the window, the readout over it. */
+body {
+  overflow: hidden;
+}
+
+#app {
+  position: fixed;
+  inset: 0;
+  padding: 0;
+}
+
+.spike-scene,
+.spike-readout {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+
+.spike-scene {
+  object-fit: contain;
+  background: var(--color-bg);
+}
+
+.spike-readout {
+  pointer-events: none;
+}
+
+.spike-error {
+  position: absolute;
+  inset: 2rem auto auto 2rem;
+  max-width: 40rem;
+  margin: 0;
+  padding: 1rem 1.25rem;
+  border: 2px solid var(--color-accent);
+  background: var(--color-bg);
+  color: var(--color-text);
+  font-weight: 600;
+}
