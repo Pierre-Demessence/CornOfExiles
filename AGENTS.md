@@ -15,6 +15,7 @@ Agent operating notes for **Corn of Exiles**: a 3D action RPG in the style of Di
 - `docs/decisions.md`: why the stack, the art and the screens are what they are.
 - `docs/roadmap.md`: milestones in order, each with its done-when.
 - `docs/technical/references/stack-evidence.md`: outside facts behind the decisions, with sources, dates and the dev PC's hardware.
+- `docs/plans/`: the plan in progress, deleted when finished.
 
 ## Invariants
 

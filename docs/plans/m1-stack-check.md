@@ -1,0 +1,148 @@
+# M1 Stack check
+
+Goal: before any gameplay, show that one browser page on our stack keeps 300 animated enemies, 500 floor labels and five big see-through spell effects on a 4K canvas at 60 fps on the RTX 4080, and at 30 fps with the processor slowed 4×. Then pick how enemies are animated, and how detailed they can be, for M2.
+
+## Acceptance criteria
+
+- **AC1** After M1.1, `npm run lint`, `npm test` and `npm run build` pass; `AGENTS.md` and `docs/decisions.md` keep their committed text, and `AGENTS.md` gains the template's commands, layout and conventions; `three` and `@types/three` share a minor version. Check: the commands and `git diff`.
+- **AC2** When the page gets no WebGPU device with core features (the WebGL 2 fallback, or a compatibility-mode device, where Three.js turns MSAA off), it shows an error and publishes it instead of a result, and the bench writes no line for that run. Check: a browser test that hides `navigator.gpu`; a unit test on the bench's handling of an error.
+- **AC3** Each run logs the chip the page got (`GPUDevice.adapterInfo` vendor and architecture). The bench refuses a run when that chip is not the run's, when the RTX 4080's median load passes 20% before or after it, or while Wallpaper Engine runs. Check: unit tests (CorniSand's, copied, and the chip match); M1.2's narrowed runs.
+- **AC4** Each run logs its timing method and its 1% low over 30 s after a 5-s warm-up: frame deltas when the sync check finds the display's sync off on that chip, else per frame the larger of GPU time and main-thread time. The slowed run logs its measured slow-down and counts only at 3× or more. Check: unit tests on the sync verdict and the slow-down; a browser test with short phases; M1.2's narrowed runs.
+- **AC5** A run counts only when, through the measured 30 s and for each cost turned on, every enemy's centre and all 500 labels stay in view and each spell field lies wholly on screen covering 20% ±1 point of it. The run logs the fewest enemies and labels in view, the smallest field share, the crowd's moving pieces and triangles (live enemies × their kind's numbers × passes) and the frame's triangles (`renderer.info`). Check: a browser test with short phases; the bench's lines.
+- **AC6** Enemies are world entities of three kinds whose builders yield the table's pieces and triangles within 10% (as first built; AC13 may cut them). Turning the crowd off drops the frame's draws by six (three kinds, in the view and the shadow pass), at 300 enemies and at 30. Check: a unit test on the builders; a browser test on `renderer.info`.
+- **AC7** From a seed, every enemy walks, attacks and plays a hit within 15 s; from 10 s on, no two enemies overlap by more than 10% of the smaller radius; the same seed and frame times give the same world. Check: unit tests.
+- **AC8** Both ways draw the same frame of the same world: at most 0.5% of pixels differ by more than 8/255. Check: a browser test with ProcPlanet's `readFrame`, copied to `src/test/read-back.ts`.
+- **AC9** Labels never overlap, and each stays centred above or below its item's point on screen as the camera moves. Check: unit tests on the placement; a browser test on the labels' boxes.
+- **AC10** Each switch removes only its cost: `crowd=0` leaves no enemy and no crowd draw, `labels=0` no item and no label, `effects=0` no field. When a gated run fails, the bench repeats it once per cost with that cost off and prints which removal passes. Check: a browser test; a unit test on the repeat.
+- **AC11** The bench prints, per run and way, the 1% low, pass or fail and the margin (1000 ÷ target fps − 1000 ÷ 1% low); per way, its tighter gated margin; and it names the winner, the way with the largest tighter margin among those passing both gated runs. Each run appends a line to `bench/results.jsonl`. Check: unit tests on the table and the winner; M1.7's runs.
+- **AC12** M1 is done when at least one way passes both gated runs; D4, `docs/technical/speed.md` and `AGENTS.md` then record the body type, the way, the budget and the bench. Check: M1.7's lines in `bench/results.jsonl`.
+- **AC13** When a gated run fails with the crowd as its cost, the crowd is cut kind by kind along a ladder that ends at six pieces and 1,000 triangles: shape detail first when the full-speed run fails, pieces first when only the slowed run does. Each cut is re-run and logged in `bench/results.jsonl`, and the first set that passes is the budget. At the ladder's end, or when labels or effects are the cost, the item stops as Blocked with the D2, D3 or D1 question. Check: a unit test on the ladder; the logged lines.
+
+## Design
+
+### Enemies
+
+Body type: rigid parts. An enemy is a set of separate shapes made by code (lathe profiles, capsules, extrusions, noise-displaced spheres), each turned whole about its joint; no surface bends. D2 judges this the cheaper body type, and the three kinds are built of hard jointed parts (bone, chitin, stone), so it also looks right. Colors are baked per vertex (noise, darker joints) under one `MeshStandardNodeMaterial` per kind; each enemy gets a seeded scale within ±8%. The radius is what the push-apart keeps clear.
+
+| Kind | Size | Radius | Moving pieces | Pieces | Triangles |
+| --- | --- | --- | --- | --- | --- |
+| Skeleton warrior | 1.8 m tall | 0.4 m | pelvis, ribcage with spine, skull, jaw, 2 upper arms, 2 forearms (the right holds a sword), 2 thighs, 2 shins | 12 | 2,400 |
+| Cave spider | 1.4 m across | 0.7 m | body, abdomen, 2 fangs, 8 legs of 2 segments | 20 | 2,000 |
+| Stone golem | 2.6 m tall | 0.9 m | hips, torso, head, 2 upper arms, 2 forearms with fists, 2 thighs, 2 shins | 11 | 3,200 |
+
+100 of each make 4,300 pieces and 760,000 triangles per pass, and the crowd is drawn twice (the view and the sun's shadow). The counts the passing runs log are M2's enemy budget.
+
+Motion is data. Each piece has a parent, a pivot and three rotation channels; a channel's angle is a walk (two harmonics of the gait phase, times the gait weight) plus an attack (four keys over 0.8 s, eased) plus a hit (three keys over 0.4 s). The gait phase advances with the distance walked, so feet do not slide, and the gait weight follows speed, so the walk fades when an enemy stops to attack. Skeleton: arm swing and jaw chatter, an overhead chop, the head snapped back. Spider: an alternating four-leg gait, a rearing fang strike, legs splayed. Golem: a heavy stomp with a torso sway, a two-fist slam, a torso twist. An enemy's whole pose follows from eight values: x, z, facing, scale, gait phase, gait weight, attack time, hit time.
+
+### Two ways to animate
+
+- `cpu`: each frame TypeScript evaluates every piece's channels over preallocated typed arrays, composes each chain from its root and writes one 3×4 matrix per piece (4,300 × 48 bytes). The vertex stage applies the matrix to position and normal.
+- `gpu`: each frame the CPU writes the eight values per enemy (300 × 32 bytes). The vertex stage evaluates its piece and that piece's ancestors (at most four levels) from per-kind tables in TSL uniform arrays.
+
+They differ in method only: same tables, same look (AC8). The `way` switch picks one; both stay on the spike page after M1 to measure later enemies, and the game uses the winner.
+
+### Drawing the crowd in batches
+
+Not `Scene3DRenderer`, which keeps one object per entity. A game-side crowd pass owns one `Mesh` per kind: the kind's pieces merged into one geometry with a per-vertex piece index, and a `MeshStandardNodeMaterial` whose `positionNode` (as ProcPlanet's `displacedPosition` in `src/render/globe.ts`) reads the instance's data from an `instancedArray` storage buffer by `instanceIndex`. Each frame the pass packs a kind's live enemies densely and sets `mesh.count`; frustum culling is off. That is one draw per kind per pass whatever the crowd size, and the shadow pass reuses `positionNode`. `Scene3DRenderer` draws the few single objects (the five spell fields, the target marker), as ProcUniverse's `src/render/three/body-passes.ts` does.
+
+### Scene
+
+- Renderer: ProcPlanet's `createRenderer` (`src/render/renderer.ts`), WebGPU only, MSAA 4×, a 3840×2160 drawing buffer at pixel ratio 1 scaled by CSS to the window, no post-processing.
+- Ground: a large plane shaded with TSL MaterialX noise (packed dirt and flagstones). Light: a sun whose 2048² shadow map follows the target, plus a hemisphere fill; only enemies cast shadows.
+- Camera: the engine's `makeCamera3D` with an orbit rig that follows the target without smoothing (`makeCameraRigSystem`), so the fields' screen shares stay constant: pitch 55°, vertical field of view 40°, and a distance (about 35 m) tuned until the crowd, the items and the fields stay in view all along the path. It is copied into a `PerspectiveCamera` each frame as ProcPlanet's `syncThreeCamera` does (`src/app/app.ts`).
+- Loop: the engine's `AnimationFrameTickSource`. Each frame resets `renderer.info` before rendering, since only Three.js's own animation loop resets it. Shaders compile (`compileAsync`) before the warm-up.
+
+### World and script
+
+Enemies, items, fields and the target are entities; the engine's `Position3D` and `Velocity3D` plus numeric game components hold their state. `?seed=` (default 1) fixes spawns (scattered within 12 m of the path's centre), scales, item spots and names, and each enemy's attack (about every 2.5 s) and hit (about every 3 s) times; the switches do not change them. The target walks a closed figure-eight about 8 m across at 4 m/s. Enemies `seek` it and keep apart with `separation` (neighbours from a `ContinuousHashGrid2D`) and up to four push-apart passes per frame; `makeVelocityIntegration3DSystem` moves them, and an attacking enemy stops. The world steps by the measured frame time, capped at 50 ms: runs at different speeds simulate slightly different crowds, which is accepted, since the work per frame is the same. No input, no game rules.
+
+### Labels and spell fields
+
+- Labels: one `div` per item in an overlay of 3840×2160 CSS pixels, scaled with the canvas. Items lie on a jittered grid over the area that stays in view along the whole path. Text (seeded names of one to four words, 24 px, padded 6 px by 12 px) and size are set once. Each frame the page projects the items (`worldToScreen`), places the labels with a pure function (top to bottom; each just above its item, pushed up until clear, or down where it would leave the screen; a grid finds neighbours) and moves each by `transform: translate3d()`, so the browser moves a layer instead of repainting. Not the engine's `DomRenderer`, which places 2D positions through `left` and `top`. Plain boxes in the template's color tokens; this placement and look are stand-ins, and M2.3 chooses the real ones from pictures. Each item is a small gem, all in one `InstancedMesh`.
+- Spell fields: five ground discs following the target at overlapping offsets. One TSL material (MaterialX noise, polar swirl, soft rim; additive, depth-tested, no depth write) with five parameter sets: fire, frost, arcane, poison, storm. Each radius is set at load for 20% of the canvas; each frame the page measures the share from the projected outline (64 points).
+
+### Spike page
+
+`spike.html`, a second page in the Vite build (`index.html` stays the template's page until M2.1 makes it the game), desktop only. URL switches: `way=cpu|gpu`, `crowd=<count>` (300; 0 turns it off), `labels=0|1`, `effects=0|1`, `seed`, `stats=0|1` (the engine's `drawStatsOverlay` on a 2D canvas over the scene, plus chip and way; off in runs), `timing=deltas|split`, `run=1` (warm-up then measure, lengths overridable), `clear=1` (a cleared canvas only, for the sync check). It logs the chip, the backend and the counts, and publishes a run's result, or its error, as JSON on `window`.
+
+### Bench
+
+`npm run bench` runs `bench/bench.ts` with Node's type stripping, as CorniSand does. It builds, serves `vite preview` on port 5183, and for each run and way:
+
+1. Checks that the PC is idle with CorniSand's GPU check, copied with its tests (the "GPU check" block of `tests/bench-log.test.ts`): from `bench/bench-log.ts`, `IDLE_MAX`, `BLOCKING_PROCESSES`, `parseGpuSample`, `median`, `isBusy`, `parseEngineUse`, `describeBusy`, `parseTasklist`, `findBlockers` and `describeBlockers`; from `bench/bench.ts`, `sampleGpu`, `engineUse`, `runningBlockers`, `busyReason`, `requireIdle`, `Refusal` and `sleep`; and `bench/gpu-engines.ps1`. Its run-line, fingerprint, compare and table code stays behind.
+2. Finds the chip: reads the adapter ids from Windows' `GPU Adapter Memory` counters, matches each to its chip with a short headless launch reading `adapterInfo`, then launches with `--use-adapter-luid`.
+3. Opens Playwright's Chromium in a visible window maximized on the primary display, with `--disable-gpu-vsync --disable-frame-rate-limit --enable-unsafe-webgpu`. For the slowed run it first loads the page with the throttle off to time a fixed JS loop, then sets CDP `Emulation.setCPUThrottlingRate` to 4 and reloads.
+4. Waits for the result or the error, closes the browser, checks idle again and, after a result, appends a line to `bench/results.jsonl` (`merge=union`): date, commit and dirty flag, browser version, chip and driver, run, way, switches, timing method, 1% low, average, margin and counts.
+
+Options narrow the runs, ways, switches and phase lengths. The runs: the RTX 4080 at full speed and slowed 4× (gated), and the integrated chip at full speed (recorded; its frames cross to the RTX 4080, which drives both displays), each with both ways.
+
+### Reading frame times
+
+Before a chip's runs, the bench runs the clear-only page 3 s with the sync flags and 3 s without; sync counts as off when the first's median frame rate passes 1.5× the second's. Sync off: a frame's time is the delta between animation frames. Sync on: it is the larger of the frame's GPU time (timestamp queries through `trackTimestamp`, resolved every frame so the query pool never fills) and its main-thread time (from the animation-frame callback's start to a `MessageChannel` message posted at its end, which runs after the browser's style, layout and paint); this misses the browser's compositing, and the run says so. A chip without the `timestamp-query` feature has no GPU time, so its sync-on runs do not count. Times are wall-clock. A fresh `FrameStats` sized for every frame of the 30 s starts when the 5-s warm-up ends, and its `low1Fps` is the 1% low.
+
+With the CPU slowed the method is the same, and the throttle is on before the run's page loads, so the warm-up runs slowed too. Chrome slows only the page's main thread, pausing it in short slices; the GPU process and the compositor run at full speed. All game work runs on that thread: the world, the `cpu` way's matrices, label placement and Three.js's command recording. The run counts only when the fixed JS loop takes at least 3× as long as in the throttle-off load just before it.
+
+### When a run fails
+
+The bench repeats a failing gated run once per cost with that cost off and prints which removal passes. A failing crowd follows AC13, as this plan approves: each kind's ladder is written with its builders, coarser shapes for fewer triangles and merged neighbours for fewer pieces.
+
+Out of scope: input, game rules, a hero model, item models beyond the gem, sound, post-processing (measured when the look first adds it), the WebGL 2 fallback, phones, the look of labels and of the readout.
+
+## Checklist
+
+Launch condition: no game and no Wallpaper Engine running, and nobody using the PC while the bench opens visible browser windows (a few minutes in M1.2, about ten in M1.7). Each item updates `AGENTS.md`'s commands and layout for what it adds.
+
+### M1.1 Scaffold
+
+- [ ] In the project folder, run `npx S:/Dev/Web/Packages/create-corniflex . --overwrite --browser-tests --pm npm --skip-install`, then `git checkout -- AGENTS.md docs/decisions.md` to restore ours (the plan's commit holds them); keep the template's `docs/backlog.md`. Merge the template's commands, layout, conventions and brand invariant into `AGENTS.md`, and drop the Stack line saying the folder holds only docs. Name "Corn of Exiles" in `brand.json` and in the README (with the `user-docs` skill).
+- [ ] `npm install` and `npx playwright install chromium`, then add `three` and `@pierre/ecs` (`file:../Entity-Cornponent-System-Engine`), and `@types/three` as a dev dependency; `three` and `@types/three` at `^0.187.0`, the newest past the 7-day age gate. These are approved with this plan. Run `npm audit --audit-level=moderate`.
+- [ ] `vite.config.ts`: dev port 5182 and preview port 5183, both strict; `optimizeDeps` for `three/tsl` and `three/webgpu`; a `browser-webgpu` project as ProcPlanet's (`--enable-unsafe-webgpu`, `screenshotDirectory: 'test-failures'`); the unit project also runs `bench/**/*.test.ts`. `.gitignore` adds `test-failures` and `.vitest`; `tsconfig.node.json` includes `bench/`. CI as ProcPlanet's: the engine checked out beside the game at its current commit, the unit project only.
+- [ ] Check AC1.
+- Visible after: nothing: the template's sample page.
+- Needs you: nothing.
+
+### M1.2 Page shell and bench
+
+- [ ] `spike.html`, added to the build's inputs (Vite's multi-page setup), and `src/spike/` (switches, run mode, timing, result, readout), `src/render/` (renderer, ground, sun), `src/world/` (world, camera rig); the template's example files go.
+- [ ] `bench/` as designed, its pure parts unit-tested (sync verdict, chip match, slow-down, error handling, margin, table, winner); `npm run bench`; `.gitattributes` gets `bench/results.jsonl merge=union`.
+- [ ] Check AC2–AC4 with unit tests and browser tests with short phases, and that `npm run build` emits `dist/spike.html`; run a narrowed bench on the bare ground, full speed and slowed, on each chip, which also proves the chip switch and the sync flags in a visible window; look at a headless screenshot of the page.
+- Visible after: <http://localhost:5182/spike.html> shows the ground and a speed readout; `npm run bench` opens browser windows and prints a table.
+- Needs you: nothing. If the integrated chip cannot be chosen in a visible window, its run is logged as not run with the reason, and the final report says so.
+
+### M1.3 World and script
+
+- [ ] `src/world/`: components, seeded spawning, the target's path, attack and hit times, steering, push-apart, stepping.
+- [ ] Check AC7 with unit tests.
+- Visible after: nothing: no enemy is drawn yet.
+- Needs you: nothing.
+
+### M1.4 Enemy kinds and the cpu way
+
+- [ ] `src/crowd/`: the three kinds' piece builders, motion tables and cut ladders, the TypeScript evaluator, the crowd pass and its material, the target marker; shadows on.
+- [ ] Check AC6 with a unit and a browser test; look at headless screenshots of a walk, an attack and a hit.
+- Visible after: the spike page shows 300 enemies chasing a marker, with shadows.
+- Needs you: nothing.
+
+### M1.5 The gpu way
+
+- [ ] `src/crowd/`: the TSL evaluator from the same tables, behind `way=gpu`; ProcPlanet's `readFrame` copied to `src/test/read-back.ts`.
+- [ ] Check AC8 with a browser test; look at a headless screenshot with `way=gpu`.
+- Visible after: `?way=gpu` shows the same crowd.
+- Needs you: nothing.
+
+### M1.6 Labels and spell fields
+
+- [ ] `src/labels/` (placement, overlay, gems) and `src/effects/` (fields and their material).
+- [ ] Check AC5, AC9 and AC10 with unit and browser tests; look at a headless screenshot at full density.
+- Visible after: the spike page shows 500 labels and five spell fields over the crowd.
+- Needs you: nothing.
+
+### M1.7 Runs and result
+
+- [ ] Run `npm run bench` with every run and way; if a run fails, follow "When a run fails".
+- [ ] Record the result: the lines in `bench/results.jsonl`; `docs/technical/speed.md` (how speed is measured, the results, the enemy budget); D4 in `docs/decisions.md` (the body type, the way and why); in `AGENTS.md` the docs map and an invariant that an enemy stays within the budget or is measured first; the spike page's default `way` is the winner.
+- [ ] Check AC11, AC12 and, after a cut, AC13.
+- Visible after: the bench's table names the winning way and its margins, and `docs/technical/speed.md` holds the enemy budget.
+- Needs you: look at the spike page and judge the enemies' look and motion (at the end).
+
+Finishing, after the user's review: delete M1 from `docs/roadmap.md` with the lines that gate on it there and in `AGENTS.md`, point M2.2's budget at `docs/technical/speed.md`, and delete this plan in that commit.
