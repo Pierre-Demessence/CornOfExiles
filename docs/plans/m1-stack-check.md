@@ -90,14 +90,16 @@ Out of scope: input, game rules, a hero model, item models beyond the gem, sound
 
 ## Checklist
 
+Status: M1.1 done; next is M1.2.
+
 Launch condition: no game and no Wallpaper Engine running, and nobody using the PC while the bench opens visible browser windows (a few minutes in M1.2, about ten in M1.7). Each item updates `AGENTS.md`'s commands and layout for what it adds.
 
 ### M1.1 Scaffold
 
-- [ ] In the project folder, run `npx S:/Dev/Web/Packages/create-corniflex . --overwrite --browser-tests --pm npm --skip-install`, then `git checkout -- AGENTS.md docs/decisions.md` to restore ours (the plan's commit holds them); keep the template's `docs/backlog.md`. Merge the template's commands, layout, conventions and brand invariant into `AGENTS.md`, and drop the Stack line saying the folder holds only docs. Name "Corn of Exiles" in `brand.json` and in the README (with the `user-docs` skill).
-- [ ] `npm install` and `npx playwright install chromium`, then add `three` and `@pierre/ecs` (`file:../Entity-Cornponent-System-Engine`), and `@types/three` as a dev dependency; `three` and `@types/three` at `^0.187.0`, the newest past the 7-day age gate. These are approved with this plan. Run `npm audit --audit-level=moderate`.
-- [ ] `vite.config.ts`: dev port 5182 and preview port 5183, both strict; `optimizeDeps` for `three/tsl` and `three/webgpu`; a `browser-webgpu` project as ProcPlanet's (`--enable-unsafe-webgpu`, `screenshotDirectory: 'test-failures'`); the unit project also runs `bench/**/*.test.ts`. `.gitignore` adds `test-failures` and `.vitest`; `tsconfig.node.json` includes `bench/`. CI as ProcPlanet's: the engine checked out beside the game at its current commit, the unit project only.
-- [ ] Check AC1.
+- [x] In the project folder, run `npx S:/Dev/Web/Packages/create-corniflex . --overwrite --browser-tests --pm npm --skip-install`, then `git checkout -- AGENTS.md docs/decisions.md` to restore ours (the plan's commit holds them); keep the template's `docs/backlog.md`. Merge the template's commands, layout, conventions and brand invariant into `AGENTS.md`, and drop the Stack line saying the folder holds only docs. Name "Corn of Exiles" in `brand.json` and in the README (with the `user-docs` skill).
+- [x] `npm install` and `npx playwright install chromium`, then add `three` and `@pierre/ecs` (`file:../Entity-Cornponent-System-Engine`), and `@types/three` as a dev dependency; `three` and `@types/three` at `^0.187.0`, the newest past the 7-day age gate. These are approved with this plan. Run `npm audit --audit-level=moderate`.
+- [x] `vite.config.ts`: dev port 5182 and preview port 5183, both strict; `optimizeDeps` for `three/tsl` and `three/webgpu`; a `browser-webgpu` project as ProcPlanet's (`--enable-unsafe-webgpu`, `screenshotDirectory: 'test-failures'`); the unit project also runs `bench/**/*.test.ts`. `.gitignore` adds `test-failures` and `.vitest`; `tsconfig.node.json` includes `bench/`. CI as ProcPlanet's: the engine checked out beside the game at its current commit, the unit project only.
+- [x] Check AC1.
 - Visible after: nothing: the template's sample page.
 - Needs you: nothing.
 

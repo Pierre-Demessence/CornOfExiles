@@ -1,0 +1,39 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: cornofexiles
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          path: cornofexiles
+      # The engine is a sibling `file:` dependency. Pin it to a commit so engine
+      # changes never alter CI until this ref is bumped deliberately.
+      - uses: actions/checkout@v7
+        with:
+          repository: Pierre-Demessence/Entity-Cornponent-System-Engine
+          ref: c22dbd3fc50c460eec3a4fb7066e0064bd1b3653
+          path: Entity-Cornponent-System-Engine
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: cornofexiles/.tool-versions
+          cache: npm
+          cache-dependency-path: cornofexiles/package-lock.json
+      - run: npm ci
+      - run: npm run lint
+      - run: npx playwright install chromium --with-deps
+      # The browser-webgpu project needs a real GPU; CI runs the unit project only.
+      - run: npm test -- --project unit
+      - run: npm run build

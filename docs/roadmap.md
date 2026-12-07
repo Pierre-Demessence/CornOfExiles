@@ -6,7 +6,7 @@ Milestones in order. M1 gates the rest: no gameplay is built before it passes. T
 
 ## M1 Stack check
 
-M1 starts by scaffolding the project: the folder holds only docs, and `AGENTS.md` says how to keep them. A spike page on the stack of D1 then draws more than the density of [design/overview.md](design/overview.md) asks for, to leave room for the game's own logic:
+A spike page on the stack of D1 draws more than the density of [design/overview.md](design/overview.md) asks for, to leave room for the game's own logic:
 
 - 300 enemies, three times the target. Each is an entity of the engine's world, built by code (D2), in a few kinds. Each has at least six moving pieces (separate shapes, or the bones of a skeleton) and at least a thousand triangles (the flat faces its model is drawn with), more where a good look needs it. M1's plan states each kind's numbers and the spike uses them; they are the budget for M2's enemies, and a richer enemy, a different body type, or one animated another way, is measured again first. Each plays a walk, an attack and a hit reaction, the last two triggered by the script. They chase a moving target on a scripted path, from a fixed seed, and push each other apart. They are drawn in batches, not as one scene object per enemy or per piece.
 - 500 floor-item labels as HTML (D3). They are plain test boxes, since the layout is chosen later. They follow their items on screen and are kept from covering each other's text.
