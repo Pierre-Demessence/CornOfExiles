@@ -24,6 +24,12 @@ describe('the enemy kinds\' builders (AC6)', () => {
       expect(built.geometry.getIndex()!.count / 3).toBe(built.triangles);
     });
 
+    it(`builds the ${kind.name} as tall as the world's kind says, within 2 cm`, () => {
+      const { geometry } = buildKind(kind, FULL);
+      geometry.computeBoundingBox();
+      expect(Math.abs(geometry.boundingBox!.max.y - ENEMY_KINDS[index]!.height)).toBeLessThanOrEqual(0.02);
+    });
+
     it(`gives every vertex of the ${kind.name} a piece that exists, and every piece a shape`, () => {
       const built = buildKind(kind, FULL);
       const piece = built.geometry.getAttribute('piece');

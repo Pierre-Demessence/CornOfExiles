@@ -9,7 +9,8 @@ import { Position3DDef, Rotation3DDef, Velocity3DDef } from '@pierre/ecs/modules
 import type { TickContext } from './context';
 
 import { CAMERA_DISTANCE_M, CAMERA_FOV_DEG, CAMERA_PITCH_DEG } from './camera-rig';
-import { CameraTag, ClockDef, EnemyDef, EnemyTag, ItemDef, PathWalkerDef, PoseDef, TargetTag } from './components';
+import { CameraTag, ClockDef, EnemyDef, EnemyTag, FieldDef, ItemDef, PathWalkerDef, PoseDef, TargetTag } from './components';
+import { makeFieldFollowSystem, spawnFields } from './fields';
 import { makePoseSystem } from './pose';
 import { makePushApartSystem } from './push-apart';
 import { makeScriptSystem } from './script';
@@ -20,21 +21,29 @@ import { makeClockSystem, makeTargetPathSystem } from './target';
 export interface SpikeWorldOptions {
   /** How many enemies spawn (the page's `crowd`). */
   crowd: number;
+  /** Whether the five spell fields spawn (the page's `effects`). */
+  effects: boolean;
   /** Whether the 500 items spawn (the page's `labels`). */
   items: boolean;
   /** The page's `?seed=`: fixes spawns, scales, item spots and names, and each enemy's attack and hit times. */
   seed: number;
 }
 
-export const DEFAULT_WORLD_OPTIONS: SpikeWorldOptions = { crowd: 300, items: true, seed: 1 };
+export const DEFAULT_WORLD_OPTIONS: SpikeWorldOptions = { crowd: 300, effects: true, items: true, seed: 1 };
 
-/** Metres kept clear of the screen's edges around the items, for the label above each. */
-const ITEM_MARGIN_M = 1;
+/** Metres kept clear of the screen's top and bottom edges around the items. */
+const ITEM_EDGE_M = 1;
+/**
+ * Kept clear of the screen's sides around the items, as a share of the screen's height: half the widest label (about
+ * 230 px of the 3840 x 2160 label overlay), so a label centred on its item stays on screen.
+ */
+const ITEM_SIDE_SHARE = 240 / 2160;
 
 export interface SpikeWorld {
   camera: EntityId;
   clock: EntityId;
   enemies: EntityId[];
+  fields: EntityId[];
   items: EntityId[];
   scheduler: Scheduler<TickContext>;
   target: EntityId;
@@ -42,9 +51,9 @@ export interface SpikeWorld {
 }
 
 /**
- * The world of the spike page: the target walking its figure-eight, the camera following it, the enemies chasing it
- * and the items on the ground. Spell fields join it in a later item. A step of `dtMs` is made by running the
- * scheduler with a `TickContext`.
+ * The world of the spike page: the target walking its figure-eight, the camera following it, the enemies chasing it,
+ * the items on the ground and the spell fields around the target. A step of `dtMs` is made by running the scheduler
+ * with a `TickContext`.
  */
 export function createSpikeWorld(viewportW: number, viewportH: number, options: SpikeWorldOptions = DEFAULT_WORLD_OPTIONS): SpikeWorld {
   const world = new EcsWorld();
@@ -58,6 +67,7 @@ export function createSpikeWorld(viewportW: number, viewportH: number, options: 
   world.registerComponent(ItemDef);
   world.registerComponent(PathWalkerDef);
   world.registerComponent(ClockDef);
+  world.registerComponent(FieldDef);
   world.registerTag(CameraTag);
   world.registerTag(TargetTag);
   world.registerTag(EnemyTag);
@@ -91,7 +101,8 @@ export function createSpikeWorld(viewportW: number, viewportH: number, options: 
   world.getTag(CameraTag).add(camera);
 
   const enemies = spawnEnemies(world, options.seed, options.crowd);
-  const items = options.items ? spawnItems(world, options.seed, ITEM_COUNT, stableArea(viewportW / viewportH, ITEM_MARGIN_M)) : [];
+  const items = options.items ? spawnItems(world, options.seed, ITEM_COUNT, stableArea(viewportW, viewportH, ITEM_EDGE_M, ITEM_SIDE_SHARE), viewportW, viewportH) : [];
+  const fields = options.effects ? spawnFields(world, viewportW, viewportH) : [];
 
   const grid = new ContinuousHashGrid2D(GRID_CELL_M);
   const positions = world.getStore(Position3DDef);
@@ -103,6 +114,7 @@ export function createSpikeWorld(viewportW: number, viewportH: number, options: 
   const scheduler = new Scheduler<TickContext>();
   scheduler.add(makeClockSystem(clock));
   scheduler.add(makeTargetPathSystem(target));
+  scheduler.add(makeFieldFollowSystem(target));
   scheduler.add(makeCameraRigSystem<TickContext>({ cameraTag: CameraTag, runAfter: ['target-path'], targetTag: TargetTag }));
   scheduler.add(makeScriptSystem(clock));
   scheduler.add(makeSteeringSystem(target, grid));
@@ -114,5 +126,5 @@ export function createSpikeWorld(viewportW: number, viewportH: number, options: 
   }));
   scheduler.add(makePushApartSystem(grid));
   scheduler.add(makePoseSystem(target));
-  return { camera, clock, enemies, items, scheduler, target, world };
+  return { camera, clock, enemies, fields, items, scheduler, target, world };
 }

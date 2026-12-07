@@ -5,6 +5,8 @@ export const KIND_GOLEM = 2;
 
 export interface EnemyKind {
   name: string;
+  /** Height of the figure at scale 1 standing at rest, in metres (the top of its built shapes): its centre is at half. */
+  height: number;
   /** Metres from the target at which the enemy stops walking and stands (melee reach, beyond its own radius). */
   reach: number;
   /** Footprint radius at scale 1, in metres: what the push-apart keeps clear. */
@@ -16,9 +18,9 @@ export interface EnemyKind {
 }
 
 export const ENEMY_KINDS: readonly EnemyKind[] = [
-  { name: 'Skeleton warrior', radius: 0.4, reach: 0.9, speed: 3, stride: 1.4 },
-  { name: 'Cave spider', radius: 0.7, reach: 0.9, speed: 3.6, stride: 1 },
-  { name: 'Stone golem', radius: 0.9, reach: 0.9, speed: 2, stride: 1.8 },
+  { name: 'Skeleton warrior', height: 1.95, radius: 0.4, reach: 0.9, speed: 3, stride: 1.4 },
+  { name: 'Cave spider', height: 0.69, radius: 0.7, reach: 0.9, speed: 3.6, stride: 1 },
+  { name: 'Stone golem', height: 2.6, radius: 0.9, reach: 0.9, speed: 2, stride: 1.8 },
 ];
 
 /** Every enemy gets a seeded scale within this share of 1. */

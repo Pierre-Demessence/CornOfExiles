@@ -1,16 +1,20 @@
+import { worldToScreen } from '@pierre/ecs/modules/camera-3d';
 import { Position3DDef, Velocity3DDef } from '@pierre/ecs/modules/transform-3d';
 import { describe, expect, it } from 'vitest';
 
+import { polygonArea } from '@/effects/share';
+
 import type { SpikeWorld, SpikeWorldOptions } from './world';
 
-import { groundFootprint, halfWidthAt, readCamera } from './camera-rig';
+import { readCamera, restView, ScreenProjector } from './camera-rig';
 import { EnemyDef, ItemDef, PoseDef } from './components';
 import { ENEMY_KINDS } from './kinds';
 import { PATH_LENGTH, pathAt, TARGET_SPEED } from './path';
-import { stableArea } from './spawn';
+import { areaHalfWidth, stableArea } from './spawn';
 import { createSpikeWorld } from './world';
 
-const ASPECT = 16 / 9;
+/** The items' side margin the world uses, as a share of the screen's height. */
+const SIDE_SHARE = 240 / 2160;
 /** An enemy walks when its gait weight reaches this share of full: a crowd pressed together creeps, but it creeps. */
 const WALKING = 0.15;
 /** A stride at least half of full speed: what a free enemy shows, and a pressed one rarely does. */
@@ -22,7 +26,7 @@ const SETTLED_S = 10;
 const SCRIPT_S = 15;
 
 function makeWorld(options: Partial<SpikeWorldOptions> = {}): SpikeWorld {
-  return createSpikeWorld(1920, 1080, { crowd: 300, items: true, seed: 1, ...options });
+  return createSpikeWorld(1920, 1080, { crowd: 300, effects: true, items: true, seed: 1, ...options });
 }
 
 function step(spike: SpikeWorld, dtMs: number): void {
@@ -51,7 +55,7 @@ interface Watch {
   /** Share of the crowd with a gait weight of `WALKING` or more, averaged over the frames of 10 to 15 s. */
   creepingShare: number;
   hit: Set<number>;
-  /** Frames in which an enemy's centre lay outside the ground the camera sees (relative to the target). */
+  /** Frames in which an enemy's centre (at half its height) lay off the screen. */
   outOfViewFrames: number;
   /** Enemies that reached a gait weight of `STRIDING` at some point from 10 to 15 s. */
   striders: Set<number>;
@@ -64,7 +68,7 @@ function watch(spike: SpikeWorld, seconds: number, frameMs: (frame: number) => n
   const positions = spike.world.getStore(Position3DDef);
   const enemies = spike.world.getStore(EnemyDef);
   const poses = spike.world.getStore(PoseDef);
-  const footprint = groundFootprint(ASPECT);
+  const projector = new ScreenProjector();
   const radii = Float64Array.from(spike.enemies, id => enemies.get(id)!.radius);
   const xs = new Float64Array(spike.enemies.length);
   const zs = new Float64Array(spike.enemies.length);
@@ -87,7 +91,8 @@ function watch(spike: SpikeWorld, seconds: number, frameMs: (frame: number) => n
     const settled = elapsedMs >= SETTLED_S * 1000;
     const scripted = elapsedMs <= SCRIPT_S * 1000;
     const window = settled && scripted;
-    const target = positions.get(spike.target)!;
+    const view = readCamera(spike.world, spike.camera);
+    projector.set(view);
     let creeping = 0;
     let outOfView = false;
     spike.enemies.forEach((id, i) => {
@@ -95,7 +100,9 @@ function watch(spike: SpikeWorld, seconds: number, frameMs: (frame: number) => n
       const p = positions.get(id)!;
       xs[i] = p.x;
       zs[i] = p.z;
-      if (Math.abs(p.x - target.x) > halfWidthAt(footprint, p.z - target.z))
+      // The enemy's centre: half its kind's height, times its scale, above its spot.
+      const centreY = ENEMY_KINDS[enemies.get(id)!.kind]!.height / 2 * pose.scale;
+      if (!projector.project(p.x, centreY, p.z) || projector.x < 0 || projector.x > view.lens.viewportW || projector.y < 0 || projector.y > view.lens.viewportH)
         outOfView = true;
       if (pose.gaitWeight >= WALKING) {
         creeping++;
@@ -225,38 +232,66 @@ describe('the spawn', () => {
     step(none, 16);
   });
 
-  it('puts 500 items with names of one to four words on a jittered grid inside the area that stays in view', () => {
+  it('puts 500 items with names of one to four words inside the area that stays in view', () => {
     const spike = makeWorld();
     const positions = spike.world.getStore(Position3DDef);
-    const area = stableArea(1920 / 1080, 1);
+    const area = stableArea(1920, 1080, 1, SIDE_SHARE);
     expect(spike.items).toHaveLength(500);
-    const spots = spike.items.map(id => positions.get(id)!);
-    for (const spot of spots) {
-      expect(spot.x).toBeGreaterThanOrEqual(area.x0);
-      expect(spot.x).toBeLessThanOrEqual(area.x1);
+    for (const id of spike.items) {
+      const spot = positions.get(id)!;
       expect(spot.z).toBeGreaterThanOrEqual(area.z0);
       expect(spot.z).toBeLessThanOrEqual(area.z1);
+      expect(Math.abs(spot.x)).toBeLessThanOrEqual(areaHalfWidth(area, spot.z) + 1e-9);
       expect(spot.y).toBe(0);
-    }
-    for (const id of spike.items) {
       const words = spike.world.getStore(ItemDef).get(id)!.name.split(' ');
       expect(words.length).toBeGreaterThanOrEqual(1);
       expect(words.length).toBeLessThanOrEqual(4);
     }
-    // Jittered, not random: items in neighbouring cells are at least a fifth of a cell apart, so none sit on top of each other.
-    const cell = Math.sqrt(((area.x1 - area.x0) * (area.z1 - area.z0)) / 500);
+  });
+
+  it('spreads the items on a jittered grid that is even on screen, not on the ground', () => {
+    const spike = makeWorld();
+    const positions = spike.world.getStore(Position3DDef);
+    const area = stableArea(1920, 1080, 1, SIDE_SHARE);
+    const view = restView(1920, 1080);
+    const onScreen = (x: number, z: number): { x: number; y: number } => worldToScreen({ x, y: 0, z }, view.lens, view.pose)!;
+    const spots = spike.items.map((id) => {
+      const { x, z } = positions.get(id)!;
+      return onScreen(x, z);
+    });
+    // The area's outline on screen, and its share of the screen's height in thirds.
+    const corners = [onScreen(-area.half0, area.z0), onScreen(area.half0, area.z0), onScreen(area.half1, area.z1), onScreen(-area.half1, area.z1)];
+    const areaPx = polygonArea(corners.map(c => c.x), corners.map(c => c.y));
+    const top = corners[0]!.y;
+    const bottom = corners[2]!.y;
+    const third = (bottom - top) / 3;
+    const widthAt = (y: number): number => {
+      const f = (y - top) / (bottom - top);
+      return (corners[1]!.x - corners[0]!.x) * (1 - f) + (corners[2]!.x - corners[3]!.x) * f;
+    };
+    const density = (band: number): number => {
+      const y0 = top + band * third;
+      const count = spots.filter(spot => spot.y >= y0 && spot.y < y0 + third).length;
+      return count / (third * widthAt(y0 + third / 2));
+    };
+    // Even on screen: the far third holds as many items per pixel as the near third, within a fifth.
+    expect(density(0) / density(2)).toBeGreaterThan(0.8);
+    expect(density(0) / density(2)).toBeLessThan(1.25);
+    // Jittered, not random: no two items sit closer than an eighth of a cell, so none sit on top of each other.
+    const cell = Math.sqrt(areaPx / 500);
     let closest = Infinity;
     for (let i = 0; i < spots.length; i++) {
       for (let j = i + 1; j < spots.length; j++)
-        closest = Math.min(closest, Math.hypot(spots[i]!.x - spots[j]!.x, spots[i]!.z - spots[j]!.z));
+        closest = Math.min(closest, Math.hypot(spots[i]!.x - spots[j]!.x, spots[i]!.y - spots[j]!.y));
     }
     expect(closest).toBeGreaterThan(cell / 8);
   });
 
-  it('puts the items in an area that is wider than the path, and deeper than it is wide', () => {
-    const area = stableArea(ASPECT, 1);
-    expect(area.x1 - area.x0).toBeGreaterThan(10);
-    expect(area.z1).toBeGreaterThan(area.z0);
+  it('puts the items in an area that is wider than the path, deeper than it is wide, and wider at the far edge', () => {
+    const area = stableArea(1920, 1080, 1, SIDE_SHARE);
+    expect(area.half1 * 2).toBeGreaterThan(10);
+    expect(area.half0).toBeGreaterThan(area.half1);
+    expect(area.z1 - area.z0).toBeGreaterThan(area.half1 * 2);
   });
 });
 

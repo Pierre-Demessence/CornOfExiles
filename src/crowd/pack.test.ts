@@ -16,7 +16,7 @@ import { CrowdPacker, kindCounts, POSE_FLOATS } from './pack';
 const CROWD = 30;
 
 function steppedWorld(): SpikeWorld {
-  const spike = createSpikeWorld(1920, 1080, { crowd: CROWD, items: false, seed: 1 });
+  const spike = createSpikeWorld(1920, 1080, { crowd: CROWD, effects: false, items: false, seed: 1 });
   // Two seconds in: enemies walk, and some attack or take a hit.
   for (let frame = 0; frame < 120; frame++)
     spike.scheduler.run({ dtMs: 1000 / 60, world: spike.world });

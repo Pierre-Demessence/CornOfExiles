@@ -3,7 +3,8 @@ import { parseArgs } from 'node:util';
 import type { Chip, Outcome, RunResult, SwitchValues, Timing, Way } from '../src/spike/result.ts';
 
 // The pure parts of the bench (bench.ts), tested by measure.test.ts: which chip a run is for and which adapter is which,
-// the sync verdict, the slow-down, what to do with the page's outcome, the margin, the table and the winner.
+// the sync verdict, the slow-down, what to do with the page's outcome, the margin, the table and the winner, and the
+// repeats of a failing gated run with one cost off.
 
 export type ChipId = 'igpu' | 'rtx';
 export type RunId = 'igpu' | 'rtx' | 'rtx-slow';
@@ -185,8 +186,18 @@ export interface RunLine {
   browser: string;
   chip: { architecture: string; driver: string; name: string; vendor: string };
   commit: string;
+  /** The cost this repeat of a failing gated run turned off, or `null` for a run as asked. */
+  costOff: Cost | null;
   /** False for a run that cannot count (see `reasons`) or that did not run. */
   counted: boolean;
+  /**
+   * What the page counted, by name: the frame's draws and triangles (`frameDraws`, `frameTriangles`), the crowd's
+   * moving pieces and triangles over both passes (`crowdPieces`, `crowdTriangles`), how many enemies, labels and
+   * fields the run has, and the worst of the measured frames: the fewest enemies and labels in view
+   * (`enemiesInViewMin`, `labelsInViewMin`), the fields' smallest and largest screen share (`fieldShareMin`,
+   * `fieldShareMax`) and the frames in which a field left the screen (`fieldsOffScreenFrames`); and the labels' DOM
+   * cost, the fewest and the average labels moved per measured frame (`labelsMovedMin`, `labelsMovedAvg`).
+   */
   counts: Record<string, number>;
   date: string;
   dirty: boolean;
@@ -217,6 +228,8 @@ export interface LineContext {
   browser: string;
   chipName: string;
   commit: string;
+  /** The cost a repeat turned off; absent for a run as asked. */
+  costOff?: Cost | null;
   date: string;
   dirty: boolean;
   driver: string;
@@ -239,6 +252,7 @@ export function buildLine(context: LineContext, result: RunResult): RunLine {
     browser: context.browser,
     chip: { architecture: result.chip.architecture, driver: context.driver, name: context.chipName, vendor: result.chip.vendor },
     commit: context.commit,
+    costOff: context.costOff ?? null,
     counted,
     counts: result.counts,
     date: context.date,
@@ -259,12 +273,13 @@ export function buildLine(context: LineContext, result: RunResult): RunLine {
 }
 
 /** The line of a run that could not run at all (the chip cannot be chosen in a visible window), logged with its reason. */
-export function notRunLine(context: Pick<LineContext, 'browser' | 'commit' | 'date' | 'dirty' | 'run' | 'way'>, reason: string): RunLine {
+export function notRunLine(context: Pick<LineContext, 'browser' | 'commit' | 'costOff' | 'date' | 'dirty' | 'run' | 'way'>, reason: string): RunLine {
   return {
     avgFps: null,
     browser: context.browser,
     chip: { architecture: '', driver: '', name: CHIPS[context.run.chip].name, vendor: CHIPS[context.run.chip].vendor },
     commit: context.commit,
+    costOff: context.costOff ?? null,
     counted: false,
     counts: {},
     date: context.date,
@@ -292,6 +307,7 @@ export type Verdict = 'fail' | 'not counted' | 'pass';
 
 export interface TableRow {
   'chip': string;
+  'cost off': string;
   'low 1% (fps)': number | string;
   'margin (ms)': number | string;
   'run': RunId;
@@ -313,6 +329,7 @@ const round = (value: number, digits: number): number => Number(value.toFixed(di
 export function tableRows(lines: RunLine[]): TableRow[] {
   return lines.map(line => ({
     'chip': line.chip.name,
+    'cost off': line.costOff ?? '-',
     'low 1% (fps)': line.low1Fps === null ? '-' : round(line.low1Fps, 1),
     'margin (ms)': line.margin === null ? '-' : round(line.margin, 2),
     'run': line.run,
@@ -332,11 +349,14 @@ export interface WayMargin {
 
 const GATED = RUN_IDS.filter(id => RUNS[id].gated);
 
-/** Per way: its tighter gated margin and whether it passes both gated runs. A run listed twice counts by its last line. */
+/**
+ * Per way: its tighter gated margin and whether it passes both gated runs. A run listed twice counts by its last line;
+ * a repeat with a cost off never counts toward the winner.
+ */
 export function wayMargins(lines: RunLine[]): WayMargin[] {
   return WAYS.map((way) => {
     const margins = GATED.map((id) => {
-      const line = lines.findLast(candidate => candidate.way === way && candidate.run === id);
+      const line = lines.findLast(candidate => candidate.way === way && candidate.run === id && candidate.costOff === null);
       return line === undefined || verdictOf(line) === 'not counted' ? undefined : line;
     });
     if (margins.includes(undefined))
@@ -363,11 +383,59 @@ export function winner(lines: RunLine[]): Way | undefined {
   return ties.length === 1 ? ties[0]!.way : undefined;
 }
 
-/** The lines under the table: per way its tighter gated margin, then the winner. */
+/** The lines under the table: per way its tighter gated margin, then the winner, then what each failing run's repeats found. */
 export function summaryLines(lines: RunLine[]): string[] {
   const text = wayMargins(lines).map(entry => `${entry.way}: tighter gated margin ${entry.tighter === null ? 'n/a (a gated run is missing or does not count)' : `${round(entry.tighter, 2)} ms`}${entry.passesBoth ? ', passes both gated runs' : ''}`);
   const chosen = winner(lines);
   text.push(chosen === undefined ? 'Winner: none (no way passes both gated runs, or the tighter margins tie).' : `Winner: ${chosen}`);
+  text.push(...removalLines(lines));
+  return text;
+}
+
+// ---- a failing gated run, repeated with one cost off ----
+
+/** The page's three costs, each with a switch that removes it alone (AC10). */
+export type Cost = 'crowd' | 'effects' | 'labels';
+export const COSTS: readonly Cost[] = ['crowd', 'labels', 'effects'];
+
+/** The costs a run had on, from its switches. */
+export function costsOn(switches: SwitchValues): Cost[] {
+  return COSTS.filter(cost => (cost === 'crowd' ? switches.crowd > 0 : switches[cost]));
+}
+
+/**
+ * The costs to repeat a line's run without, one repeat each: every cost the run had on, when the run is gated, counted
+ * and failed, and is not itself a repeat. None otherwise.
+ */
+export function repeatsFor(line: RunLine): Cost[] {
+  if (line.costOff !== null || !RUNS[line.run].gated || verdictOf(line) !== 'fail' || line.switches === null)
+    return [];
+  return costsOn(line.switches);
+}
+
+/** The bench's switches (`crowd=300&labels=1`) with `cost` turned off. */
+export function switchesWithout(switches: string, cost: Cost): string {
+  const params = new URLSearchParams(switches);
+  params.set(cost, '0');
+  return params.toString();
+}
+
+/** For each failing gated run that was repeated: which removal passes, with its margin, and which does not. */
+export function removalLines(lines: RunLine[]): string[] {
+  const text: string[] = [];
+  for (const failed of lines) {
+    if (repeatsFor(failed).length === 0)
+      continue;
+    const repeats = lines.filter(line => line.costOff !== null && line.run === failed.run && line.way === failed.way);
+    if (repeats.length === 0)
+      continue;
+    const parts = repeats.map((line) => {
+      const verdict = verdictOf(line);
+      return `${line.costOff} off ${verdict}${verdict === 'not counted' ? '' : ` (${round(line.margin!, 2)} ms)`}`;
+    });
+    const passing = repeats.filter(line => verdictOf(line) === 'pass').map(line => line.costOff);
+    text.push(`${failed.run} ${failed.way} fails; repeated: ${parts.join(', ')}. ${passing.length > 0 ? `Removing ${passing.join(' or ')} passes.` : 'No single removal passes.'}`);
+  }
   return text;
 }
 

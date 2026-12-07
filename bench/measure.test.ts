@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import type { Outcome, RunResult } from '../src/spike/result.ts';
-import type { LineContext, RunLine } from './measure.ts';
+import type { Cost, LineContext, RunLine } from './measure.ts';
 
 import {
   buildLine,
@@ -9,6 +9,7 @@ import {
   chipMismatch,
   chipOfVendor,
   chipProblemAction,
+  costsOn,
   driverOf,
   interpretOutcome,
   isGatedChip,
@@ -18,11 +19,14 @@ import {
   parseAdapterScript,
   parseBenchArgs,
   parseLuid,
+  removalLines,
+  repeatsFor,
   RUNS,
   runUrl,
   slowdown,
   slowdownCounts,
   summaryLines,
+  switchesWithout,
   syncVerdict,
   tableRows,
   timingFor,
@@ -75,6 +79,12 @@ function context(run: keyof typeof RUNS, way: 'cpu' | 'gpu', overrides: Partial<
 
 function line(run: keyof typeof RUNS, way: 'cpu' | 'gpu', low1Fps: number, overrides: Partial<RunResult> = {}): RunLine {
   return buildLine(context(run, way), result({ low1Fps, way, ...overrides }));
+}
+
+/** A repeat of a run with `cost` off: the switches say so, and so does the line. */
+function repeat(run: keyof typeof RUNS, way: 'cpu' | 'gpu', cost: Cost, low1Fps: number): RunLine {
+  const switches = { ...result().switches, ...(cost === 'crowd' ? { crowd: 0 } : { [cost]: false }) };
+  return buildLine(context(run, way, { costOff: cost }), result({ low1Fps, switches, way }));
 }
 
 describe('chip match', () => {
@@ -188,6 +198,11 @@ describe('the page\'s outcome', () => {
     expect(interpretOutcome(outcome, 'rtx')).toEqual({ kind: 'result', result: outcome.result });
   });
 
+  it('logs the page\'s counts as they came, the labels\' DOM cost included', () => {
+    const counts = { frameDraws: 18, frameTriangles: 900_000, labels: 500, labelsInViewMin: 500, labelsMovedAvg: 492.5, labelsMovedMin: 470 };
+    expect(buildLine(context('rtx', 'cpu'), result({ counts })).counts).toEqual(counts);
+  });
+
   it('keeps a result the page marked as not counting out of the count, with its reasons', () => {
     const built = buildLine(context('rtx', 'cpu'), result({ counted: false, reasons: ['no timestamp-query'] }));
     expect(built.counted).toBe(false);
@@ -261,6 +276,51 @@ describe('winner', () => {
     expect(text.join('\n')).toContain('cpu: tighter gated margin 6.67 ms, passes both gated runs');
     expect(text).toContain('Winner: gpu');
     expect(summaryLines([]).at(-1)).toContain('Winner: none');
+  });
+});
+
+describe('a failing gated run, repeated with one cost off (AC10)', () => {
+  it('repeats a counted gated run that fails, once per cost it had on', () => {
+    expect(repeatsFor(line('rtx', 'cpu', 50))).toEqual(['crowd', 'labels', 'effects']);
+    expect(repeatsFor(line('rtx-slow', 'gpu', 20, { switches: { crowd: 0, effects: true, labels: false, seed: 1 } }))).toEqual(['effects']);
+  });
+
+  it('does not repeat a passing run, a run that does not count, the recorded chip\'s run or a repeat', () => {
+    expect(repeatsFor(line('rtx', 'cpu', 100))).toEqual([]);
+    expect(repeatsFor(line('rtx', 'cpu', 50, { counted: false, reasons: ['Only 498 of 500 labels lay wholly on screen in the worst frame; every one must.'] }))).toEqual([]);
+    expect(repeatsFor(line('igpu', 'cpu', 20))).toEqual([]);
+    expect(repeatsFor(repeat('rtx', 'cpu', 'labels', 50))).toEqual([]);
+    expect(repeatsFor(notRunLine(context('rtx', 'cpu'), 'no adapter'))).toEqual([]);
+  });
+
+  it('reads the costs a run had on from its switches', () => {
+    expect(costsOn({ crowd: 300, effects: true, labels: true, seed: 1 })).toEqual(['crowd', 'labels', 'effects']);
+    expect(costsOn({ crowd: 0, effects: false, labels: true, seed: 1 })).toEqual(['labels']);
+  });
+
+  it('turns one cost off in the bench\'s switches, keeping the others', () => {
+    expect(new URLSearchParams(switchesWithout('', 'crowd')).get('crowd')).toBe('0');
+    expect(Object.fromEntries(new URLSearchParams(switchesWithout('seed=4&labels=0', 'effects')))).toEqual({ effects: '0', labels: '0', seed: '4' });
+  });
+
+  it('prints which removal passes, and leaves the repeats out of the winner', () => {
+    const lines = [
+      line('rtx', 'cpu', 50),
+      repeat('rtx', 'cpu', 'crowd', 90),
+      repeat('rtx', 'cpu', 'labels', 55),
+      repeat('rtx', 'cpu', 'effects', 75),
+      line('rtx-slow', 'cpu', 40),
+    ];
+    expect(removalLines(lines)).toEqual(['rtx cpu fails; repeated: crowd off pass (5.56 ms), labels off fail (-1.52 ms), effects off pass (3.33 ms). Removing crowd or effects passes.']);
+    expect(summaryLines(lines)).toContain(removalLines(lines)[0]);
+    // The repeats pass, but the run as asked failed: cpu does not pass both gated runs.
+    expect(wayMargins(lines).find(entry => entry.way === 'cpu')).toMatchObject({ passesBoth: false });
+    expect(winner(lines)).toBeUndefined();
+    expect(tableRows(lines).map(row => row['cost off'])).toEqual(['-', 'crowd', 'labels', 'effects', '-']);
+  });
+
+  it('says so when no single removal passes', () => {
+    expect(removalLines([line('rtx', 'gpu', 30), repeat('rtx', 'gpu', 'crowd', 40)])[0]).toContain('No single removal passes.');
   });
 });
 

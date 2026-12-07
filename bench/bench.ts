@@ -9,8 +9,8 @@ import process from 'node:process';
 import { chromium } from 'playwright';
 import { build, preview } from 'vite';
 
-import type { Outcome, RunResult } from '../src/spike/result.ts';
-import type { BenchOptions, ChipId, Luid, RunLine, RunSpec, VideoController } from './measure.ts';
+import type { Outcome, RunResult, Way } from '../src/spike/result.ts';
+import type { BenchOptions, ChipId, Cost, Luid, RunLine, RunSpec, VideoController } from './measure.ts';
 
 import { median } from './gpu-check.ts';
 import { busyReason, Refusal, requireIdle, sampleGpu } from './idle.ts';
@@ -26,11 +26,13 @@ import {
   notRunLine,
   parseAdapterScript,
   parseBenchArgs,
+  repeatsFor,
   RUNS,
   runUrl,
   serializeLine,
   slowdown,
   summaryLines,
+  switchesWithout,
   SYNC_FLAGS,
   syncVerdict,
   tableRows,
@@ -42,6 +44,8 @@ import {
 //   --way cpu,gpu             which ways of animating enemies
 //   --switches crowd=0,labels=0,effects=0   page switches (crowd, labels, effects, seed), commas or ampersands
 //   --warmup <s> --measure <s>   phase lengths in seconds (5 and 30 by default)
+// A gated run that fails is repeated once per cost it had on (crowd, labels, effects), with that cost off, and the
+// summary says which removal passes.
 // It refuses while Wallpaper Engine runs or the RTX 4080 is busy. The plan is docs/plans/m1-stack-check.md (Bench,
 // Reading frame times); the speed rules are in docs/technical/speed.md once M1.7 writes it.
 
@@ -227,54 +231,65 @@ Usage: npm run bench -- [--run rtx,rtx-slow,igpu] [--way cpu,gpu] [--switches cr
       const { verdict } = sync;
       const timing = timingFor(verdict);
 
+      /** One run of one way with `switches`, logged; `costOff` names the cost a repeat turned off. */
+      const measure = async (run: RunSpec, way: Way, switches: string, costOff: Cost | null): Promise<RunLine> => {
+        console.log(`\n${run.id} ${way}${costOff === null ? '' : ` with the ${costOff} off`} (${timing}, target ${run.targetFps} fps${run.throttle > 1 ? `, CPU slowed ${run.throttle}x` : ''}).`);
+        const done = await whileIdle(async () => {
+          const visit = await openBrowser(target.luid, { syncFlags: verdict === 'off', visible: true });
+          try {
+            let plainLoopMs: number | null = null;
+            if (run.throttle > 1) {
+              await visit.page.goto(calibrateUrl(BASE));
+              const calibration = await readOutcome(visit.page, LOAD_ALLOWANCE_MS);
+              if (calibration.kind !== 'loop')
+                throw new Refusal('The calibration page did not time its loop.');
+              plainLoopMs = calibration.loopMs;
+              const client = await visit.context.newCDPSession(visit.page);
+              await client.send('Emulation.setCPUThrottlingRate', { rate: run.throttle });
+            }
+            const url = runUrl({ base: BASE, measureS: options.measureS, switches, timing, warmupS: options.warmupS, way });
+            await visit.page.goto(url);
+            const outcome = await readOutcome(visit.page, ((options.warmupS ?? 5) + (options.measureS ?? 30)) * 1000 * run.throttle + LOAD_ALLOWANCE_MS);
+            return { browserVersion: `Chromium ${visit.browser.version()}`, outcome, plainLoopMs };
+          }
+          finally {
+            await visit.browser.close();
+          }
+        });
+        const { browserVersion, outcome, plainLoopMs } = done.value;
+        const interpreted = interpretOutcome(outcome, chip);
+        if (interpreted.kind === 'refused') {
+          if (chipProblemAction(chip, interpreted.cause) === 'refuse')
+            throw new Refusal(`${interpreted.message} Nothing was logged for this run.`);
+          console.log(`  not run: ${interpreted.message}`);
+          const line = notRunLine({ ...stamp(), browser: browserVersion, costOff, run, way }, interpreted.message);
+          log(line);
+          return line;
+        }
+        const result: RunResult = interpreted.result;
+        const measured = plainLoopMs === null ? null : slowdown(result.loopMs, plainLoopMs);
+        const line = buildLine({
+          ...stamp(),
+          browser: browserVersion,
+          chipName: CHIPS[chip].name,
+          costOff,
+          driver,
+          idle: done.idle,
+          run,
+          slowdown: measured,
+          way,
+        }, result);
+        log(line);
+        console.log(`  1% low ${line.low1Fps?.toFixed(1)} fps over ${line.frames} frames${line.counted ? '' : `, not counted: ${line.reasons.join(' ')}`}.`);
+        return line;
+      };
+
       for (const run of runs) {
         for (const way of options.ways) {
-          console.log(`\n${run.id} ${way} (${timing}, target ${run.targetFps} fps${run.throttle > 1 ? `, CPU slowed ${run.throttle}x` : ''}).`);
-          const done = await whileIdle(async () => {
-            const visit = await openBrowser(target.luid, { syncFlags: verdict === 'off', visible: true });
-            try {
-              let plainLoopMs: number | null = null;
-              if (run.throttle > 1) {
-                await visit.page.goto(calibrateUrl(BASE));
-                const calibration = await readOutcome(visit.page, LOAD_ALLOWANCE_MS);
-                if (calibration.kind !== 'loop')
-                  throw new Refusal('The calibration page did not time its loop.');
-                plainLoopMs = calibration.loopMs;
-                const client = await visit.context.newCDPSession(visit.page);
-                await client.send('Emulation.setCPUThrottlingRate', { rate: run.throttle });
-              }
-              const url = runUrl({ base: BASE, measureS: options.measureS, switches: options.switches, timing, warmupS: options.warmupS, way });
-              await visit.page.goto(url);
-              const outcome = await readOutcome(visit.page, ((options.warmupS ?? 5) + (options.measureS ?? 30)) * 1000 * run.throttle + LOAD_ALLOWANCE_MS);
-              return { browserVersion: `Chromium ${visit.browser.version()}`, outcome, plainLoopMs };
-            }
-            finally {
-              await visit.browser.close();
-            }
-          });
-          const { browserVersion, outcome, plainLoopMs } = done.value;
-          const interpreted = interpretOutcome(outcome, chip);
-          if (interpreted.kind === 'refused') {
-            if (chipProblemAction(chip, interpreted.cause) === 'refuse')
-              throw new Refusal(`${interpreted.message} Nothing was logged for this run.`);
-            console.log(`  not run: ${interpreted.message}`);
-            log(notRunLine({ ...stamp(), browser: browserVersion, run, way }, interpreted.message));
-            continue;
-          }
-          const result: RunResult = interpreted.result;
-          const measured = plainLoopMs === null ? null : slowdown(result.loopMs, plainLoopMs);
-          const line = buildLine({
-            ...stamp(),
-            browser: browserVersion,
-            chipName: CHIPS[chip].name,
-            driver,
-            idle: done.idle,
-            run,
-            slowdown: measured,
-            way,
-          }, result);
-          log(line);
-          console.log(`  1% low ${line.low1Fps?.toFixed(1)} fps over ${line.frames} frames${line.counted ? '' : `, not counted: ${line.reasons.join(' ')}`}.`);
+          const line = await measure(run, way, options.switches, null);
+          // A failing gated run is repeated once per cost it had on, with that cost off, to name what fails (AC10).
+          for (const cost of repeatsFor(line))
+            await measure(run, way, switchesWithout(options.switches, cost), cost);
         }
       }
     }

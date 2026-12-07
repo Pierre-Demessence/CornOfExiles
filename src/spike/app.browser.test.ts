@@ -4,6 +4,10 @@ import { buildKind, FULL } from '@/crowd/kind';
 import { CROWD_KINDS } from '@/crowd/kinds';
 import { MARKER_TRIANGLES } from '@/crowd/marker';
 import { kindCounts } from '@/crowd/pack';
+import { CROWD_PASSES } from '@/crowd/pass';
+import { FIELD_TRIANGLES } from '@/effects/fields';
+import { GEM_TRIANGLES } from '@/labels/gems';
+import { LABEL_GAP_PX } from '@/labels/placement';
 
 import type { SpikeHandle } from './app';
 import type { Outcome, RunResult } from './result';
@@ -38,13 +42,21 @@ function mount(search: string): SpikeHandle {
 
 /** The ground's two triangles and the background's one. */
 const BARE_TRIANGLES = 3;
-/** The crowd is drawn twice: in the view and in the sun's shadow pass. */
-const CROWD_PASSES = 2;
+/** The 500 items' gems, drawn once (they cast no shadow). */
+const ITEM_TRIANGLES = 500 * GEM_TRIANGLES;
+/** The five spell fields, drawn once. */
+const FIELDS_TRIANGLES = 5 * FIELD_TRIANGLES;
 
 /** The triangles a crowd of `crowd` adds to a frame, from the kinds' builders. */
 function crowdTriangles(crowd: number): number {
   const counts = kindCounts(crowd);
   return CROWD_PASSES * CROWD_KINDS.reduce((sum, kind, index) => sum + counts[index]! * buildKind(kind, FULL).triangles, 0);
+}
+
+/** The moving pieces a crowd of `crowd` draws over both passes. */
+function crowdPieces(crowd: number): number {
+  const counts = kindCounts(crowd);
+  return CROWD_PASSES * CROWD_KINDS.reduce((sum, kind, index) => sum + counts[index]! * buildKind(kind, FULL).pieces, 0);
 }
 
 function resultOf(outcome: Outcome): RunResult {
@@ -97,8 +109,8 @@ describe('the spike page on this machine\'s WebGPU device', () => {
     expect(result.measureMs).toBe(1000);
     expect(result.warmupMs).toBe(300);
     expect(result.loopMs).toBeGreaterThan(0);
-    // The bare scene, the target's marker and the default crowd of 300 in both passes.
-    expect(result.counts.frameTriangles).toBe(BARE_TRIANGLES + MARKER_TRIANGLES + crowdTriangles(300));
+    // The bare scene, the target's marker, the default crowd of 300 in both passes, the items' gems and the fields.
+    expect(result.counts.frameTriangles).toBe(BARE_TRIANGLES + MARKER_TRIANGLES + crowdTriangles(300) + ITEM_TRIANGLES + FIELDS_TRIANGLES);
     expect(result.counted).toBe(true);
     expect(JSON.parse(JSON.stringify(window.__spike?.outcome))).toEqual({ kind: 'result', result });
   });
@@ -136,6 +148,99 @@ describe('the spike page on this machine\'s WebGPU device', () => {
     expect(added(full, 'frameTriangles')).toBe(crowdTriangles(300));
     expect(added(fullGpu, 'frameDraws')).toBe(6);
     expect(added(fullGpu, 'frameTriangles')).toBe(crowdTriangles(300));
+  });
+
+  it('keeps every enemy, every label and each field in view, and logs the worst frame and the crowd\'s numbers (AC5)', async () => {
+    const result = resultOf(await mount(`?${SHORT}`).outcome);
+
+    expect(result.reasons).toEqual([]);
+    expect(result.counted).toBe(true);
+    expect(result.counts).toMatchObject({
+      crowdPieces: crowdPieces(300),
+      crowdTriangles: crowdTriangles(300),
+      enemies: 300,
+      enemiesInViewMin: 300,
+      fields: 5,
+      fieldsOffScreenFrames: 0,
+      labels: 500,
+      labelsInViewMin: 500,
+    });
+    expect(result.counts.fieldShareMin).toBeGreaterThanOrEqual(0.19);
+    expect(result.counts.fieldShareMax).toBeLessThanOrEqual(0.21);
+    // The labels' DOM cost: how many got a new position per measured frame, at most all 500.
+    const movedMin = result.counts.labelsMovedMin ?? Number.NaN;
+    const movedAvg = result.counts.labelsMovedAvg ?? Number.NaN;
+    expect(movedMin).toBeGreaterThanOrEqual(0);
+    expect(movedAvg).toBeGreaterThanOrEqual(movedMin);
+    expect(movedAvg).toBeGreaterThan(0);
+    expect(movedAvg).toBeLessThanOrEqual(500);
+  });
+
+  it('removes only its cost with each switch: no enemy, no item and label, or no field (AC10)', async () => {
+    const runOf = async (switches: string): Promise<{ labels: number; result: RunResult }> => {
+      const result = resultOf(await mount(`?${SHORT}&${switches}`).outcome);
+      const labels = root.querySelectorAll('.spike-label').length;
+      handle?.dispose();
+      handle = undefined;
+      return { labels, result };
+    };
+    const all = await runOf('crowd=300');
+    const noCrowd = await runOf('crowd=0');
+    const noLabels = await runOf('labels=0');
+    const noEffects = await runOf('effects=0');
+    const draws = (run: { result: RunResult }): number => run.result.counts.frameDraws ?? Number.NaN;
+    const triangles = (run: { result: RunResult }): number => run.result.counts.frameTriangles ?? Number.NaN;
+
+    expect(all.labels).toBe(500);
+    // The crowd: its six draws and triangles, and no enemy; the labels and the fields stay.
+    expect(draws(all) - draws(noCrowd)).toBe(6);
+    expect(triangles(all) - triangles(noCrowd)).toBe(crowdTriangles(300));
+    expect(noCrowd.result.counts).toMatchObject({ crowdPieces: 0, crowdTriangles: 0, enemies: 0, fields: 5, labels: 500 });
+    expect(noCrowd.labels).toBe(500);
+    // The labels: the gems' one draw and every label, and nothing else.
+    expect(draws(all) - draws(noLabels)).toBe(1);
+    expect(triangles(all) - triangles(noLabels)).toBe(ITEM_TRIANGLES);
+    expect(noLabels.labels).toBe(0);
+    expect(noLabels.result.counts).toMatchObject({ enemies: 300, fields: 5, labels: 0 });
+    // The fields: their five draws, and nothing else.
+    expect(draws(all) - draws(noEffects)).toBe(5);
+    expect(triangles(all) - triangles(noEffects)).toBe(FIELDS_TRIANGLES);
+    expect(noEffects.labels).toBe(500);
+    expect(noEffects.result.counts).toMatchObject({ enemies: 300, fields: 0, labels: 500 });
+    for (const run of [noCrowd, noLabels, noEffects])
+      expect(run.result.counted).toBe(true);
+  });
+
+  it('draws the labels as boxes that never overlap, each centred above or below its item on screen (AC9)', async () => {
+    handle = mount(`?${SHORT}&crowd=0&effects=0`);
+    await handle.outcome;
+    const pass = handle.labels()!;
+    const overlay = pass.element.getBoundingClientRect();
+    const scale = overlay.width / 3840;
+    const boxes = [...pass.element.querySelectorAll('.spike-label')].map(label => label.getBoundingClientRect());
+    expect(boxes).toHaveLength(500);
+    const { xs, ys } = pass.anchors;
+    let overlaps = 0;
+    let offCentre = 0;
+    // Boxes may touch; a centre may be off by one overlay pixel, scaled onto the page, since boxes land on whole pixels.
+    const EPSILON = 1e-3;
+    const slack = scale;
+    boxes.forEach((box, i) => {
+      for (let j = i + 1; j < boxes.length; j++) {
+        const other = boxes[j]!;
+        if (box.left < other.right - EPSILON && other.left < box.right - EPSILON && box.top < other.bottom - EPSILON && other.top < box.bottom - EPSILON)
+          overlaps++;
+      }
+      const itemX = overlay.left + xs[i]! * scale;
+      const itemY = overlay.top + ys[i]! * scale;
+      const centred = Math.abs((box.left + box.right) / 2 - itemX) <= slack;
+      const above = box.bottom <= itemY - LABEL_GAP_PX * scale + slack;
+      const below = box.top >= itemY + LABEL_GAP_PX * scale - slack;
+      if (!centred || !(above || below))
+        offCentre++;
+    });
+    expect(overlaps).toBe(0);
+    expect(offCentre).toBe(0);
   });
 
   it('draws a cleared canvas only for the sync check, and echoes the switches in its result', async () => {

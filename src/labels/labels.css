@@ -1,0 +1,31 @@
+/* The items' labels: laid out at the drawing buffer's 3840 x 2160, scaled onto the canvas by a transform `LabelPass`
+   sets. Plain boxes in the template's tokens, a stand-in until M2.3 chooses the real look. */
+.spike-labels {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 3840px;
+  height: 2160px;
+  overflow: hidden;
+  transform-origin: 0 0;
+  pointer-events: none;
+  contain: strict;
+}
+
+/* One row each: 24 px text, padded 6 px by 12 px, in a box 36 px tall; the page moves it with translate3d. */
+.spike-label {
+  position: absolute;
+  top: 0;
+  left: 0;
+  box-sizing: border-box;
+  height: 36px;
+  padding: 6px 12px;
+  background: var(--color-bg);
+  box-shadow: inset 0 0 0 1px var(--color-muted);
+  color: var(--color-text);
+  font-family: system-ui, sans-serif;
+  font-size: 24px;
+  line-height: 24px;
+  white-space: nowrap;
+  will-change: transform;
+}

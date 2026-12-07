@@ -23,6 +23,7 @@ body {
 }
 
 .spike-readout {
+  z-index: 1;
   pointer-events: none;
 }
 

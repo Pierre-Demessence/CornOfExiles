@@ -24,7 +24,7 @@ export interface RunResult {
   /** Mean frames per second over the measured phase. */
   avgFps: number;
   chip: Chip;
-  /** Counts of what was drawn and in view, by name: M1.2 logs the frame's triangles and draws. */
+  /** Counts of what was drawn and in view, by name (`counts` in `src/spike/app.ts` and `ViewWatch.counts`; the bench's `RunLine.counts` lists them). */
   counts: Record<string, number>;
   /** False when the run cannot count; `reasons` says why. */
   counted: boolean;

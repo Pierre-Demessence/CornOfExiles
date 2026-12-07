@@ -77,7 +77,7 @@ function motionCounts(spike: SpikeWorld): { attacking: number; hit: number; walk
 
 describe('the two ways to animate (AC8)', () => {
   it('draw the same frame of the same world while enemies walk, attack and take hits', async () => {
-    const spike = createSpikeWorld(1920, 1080, { crowd: 300, items: false, seed: 1 });
+    const spike = createSpikeWorld(1920, 1080, { crowd: 300, effects: false, items: false, seed: 1 });
     const scene = new Scene();
     scene.background = new Color('#101216');
     const sun = createSun();

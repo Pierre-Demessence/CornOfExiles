@@ -75,6 +75,27 @@ export interface Item {
 
 export const ItemDef: ComponentDef<Item> = simpleComponent<Item>('spikeItem', { name: 'string' });
 
+/**
+ * A spell field: a disc on the ground that keeps its offset from the target. Its spot is the entity's `Position3D`;
+ * its look follows from `kind`.
+ */
+export interface Field {
+  /** Index into the fields' looks: fire, frost, arcane, poison, storm. */
+  kind: number;
+  /** Metres from the target, set once. */
+  offsetX: number;
+  offsetZ: number;
+  /** Metres, set once so the field covers its share of the screen. */
+  radius: number;
+}
+
+export const FieldDef: ComponentDef<Field> = simpleComponent<Field>('spikeField', {
+  kind: 'number',
+  offsetX: 'number',
+  offsetZ: 'number',
+  radius: 'number',
+});
+
 /** How far the target has walked along its figure-eight, in metres. */
 export interface PathWalker {
   distance: number;

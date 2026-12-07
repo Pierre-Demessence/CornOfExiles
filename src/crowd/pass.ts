@@ -18,6 +18,15 @@ import { CrowdPacker, POSE_FLOATS } from './pack';
 /** How bright what glows is, over its own colour: enough to read as lit from within at the camera's distance. */
 const GLOW_STRENGTH = 2.2;
 
+/** The crowd is drawn twice: in the view and in the sun's shadow pass. */
+export const CROWD_PASSES = 2;
+
+/** What the crowd draws in one frame: its live enemies' moving pieces and triangles, over both passes. */
+export interface CrowdNumbers {
+  pieces: number;
+  triangles: number;
+}
+
 /** One kind's draw: its merged geometry, what the way uploads per live enemy, and the mesh that draws them all. */
 interface KindDraw {
   built: BuiltKind;
@@ -112,6 +121,21 @@ export class CrowdPass {
         draw.upload.needsUpdate = true;
       }
     }
+  }
+
+  /** The last `update`'s live enemies times their kind's pieces and triangles, times the passes that draw them. */
+  liveNumbers(out: CrowdNumbers = { pieces: 0, triangles: 0 }): CrowdNumbers {
+    out.pieces = 0;
+    out.triangles = 0;
+    const { counts } = this.packer;
+    for (let kind = 0; kind < this.draws.length; kind++) {
+      const draw = this.draws[kind];
+      if (!draw)
+        continue;
+      out.pieces += counts[kind]! * draw.built.pieces * CROWD_PASSES;
+      out.triangles += counts[kind]! * draw.built.triangles * CROWD_PASSES;
+    }
+    return out;
   }
 
   dispose(): void {
