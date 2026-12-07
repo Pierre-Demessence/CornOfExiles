@@ -90,7 +90,7 @@ Out of scope: input, game rules, a hero model, item models beyond the gem, sound
 
 ## Checklist
 
-Status: M1.1 to M1.4 done; next is M1.5.
+Status: M1.1 to M1.5 done; next is M1.6.
 
 Launch condition: no game and no Wallpaper Engine running, and nobody using the PC while the bench opens visible browser windows (a few minutes in M1.2, about ten in M1.7). Each item updates `AGENTS.md`'s commands and layout for what it adds.
 
@@ -138,10 +138,11 @@ Launch condition: no game and no Wallpaper Engine running, and nobody using the 
 
 ### M1.5 The gpu way
 
-- [ ] `src/crowd/`: the TSL evaluator from the same tables, behind `way=gpu`; ProcPlanet's `readFrame` copied to `src/test/read-back.ts`.
-- [ ] Check AC8 with a browser test; look at a headless screenshot with `way=gpu`.
+- [x] `src/crowd/`: the TSL evaluator from the same tables, behind `way=gpu`; ProcPlanet's `readFrame` copied to `src/test/read-back.ts`.
+- [x] Check AC8 with a browser test; look at a headless screenshot with `way=gpu`.
 - Visible after: `?way=gpu` shows the same crowd.
 - Needs you: nothing.
+- Decided during the run: the `gpu` way uploads the gait phase as its fraction, taken in 64 bits on the CPU (`packPose` in `src/crowd/pack.ts`), and the vertex stage wraps it again with `fract` before the 2π. Why: the phase is a sum that grows without end, and a 32-bit float holding the raw sum loses its fraction over a long run; the `cpu` way also wraps in 64 bits. The alternative, uploading the raw sum and wrapping only on the GPU, drifts from the `cpu` way as a run goes on. To change it, write `pose.gaitPhase` unwrapped in `packPose`.
 
 ### M1.6 Labels and spell fields
 

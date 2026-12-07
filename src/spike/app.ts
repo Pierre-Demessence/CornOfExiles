@@ -128,7 +128,7 @@ export function mountSpike(root: HTMLElement, search: string, options: SpikeOpti
     scene.background = new Color('#101216');
     const sun = createSun();
     // The cleared canvas of the sync check draws nothing: no ground, no crowd, no marker.
-    const crowd = switches.clear ? undefined : new CrowdPass(kindCounts(switches.values.crowd));
+    const crowd = switches.clear ? undefined : new CrowdPass(kindCounts(switches.values.crowd), switches.way);
     const marker = switches.clear ? undefined : createMarkerPass();
     if (!switches.clear) {
       scene.add(createGround(), sun.light, sun.light.target, sun.fill, ...crowd!.meshes);

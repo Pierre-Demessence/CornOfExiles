@@ -11,7 +11,7 @@ import type { PackTarget } from './pack';
 import { MATRIX_FLOATS, poseMatrices } from './evaluate';
 import { CROWD_KINDS } from './kinds';
 import { packMotion } from './motion';
-import { CrowdPacker, kindCounts } from './pack';
+import { CrowdPacker, kindCounts, POSE_FLOATS } from './pack';
 
 const CROWD = 30;
 
@@ -23,7 +23,7 @@ function steppedWorld(): SpikeWorld {
   return spike;
 }
 
-function targets(capacities: readonly number[]): (PackTarget | null)[] {
+function targets(capacities: readonly number[]): ((PackTarget & { matrices: Float32Array }) | null)[] {
   return CROWD_KINDS.map((kind, index) => {
     const capacity = capacities[index]!;
     if (capacity === 0)
@@ -63,6 +63,32 @@ describe('the crowd packer', () => {
       const slot = slots[kind]!++;
       expect(target.matrices.subarray(slot * size, (slot + 1) * size)).toEqual(alone);
     }
+  });
+
+  it('packs each enemy\'s eight values for the gpu way, its gait phase as the fraction', () => {
+    const spike = steppedWorld();
+    const capacities = kindCounts(CROWD);
+    const packing = CROWD_KINDS.map((kind, index) => {
+      const capacity = capacities[index]!;
+      return { capacity, motion: packMotion(kind.motion), poses: new Float32Array(capacity * POSE_FLOATS) };
+    });
+    new CrowdPacker(packing).pack(spike.world);
+
+    const slots = [0, 0, 0];
+    const positions = spike.world.getStore(Position3DDef);
+    const poses = spike.world.getStore(PoseDef);
+    let wrapped = 0;
+    for (const id of spike.world.getTag(EnemyTag)) {
+      const kind = spike.world.getStore(EnemyDef).get(id)!.kind;
+      const slot = slots[kind]!++;
+      const { x, z } = positions.get(id)!;
+      const pose = poses.get(id)!;
+      wrapped += pose.gaitPhase >= 1 ? 1 : 0;
+      const expected = [x, z, pose.facing, pose.scale, pose.gaitPhase - Math.floor(pose.gaitPhase), pose.gaitWeight, pose.attackTime, pose.hitTime];
+      expect(packing[kind]!.poses.subarray(slot * POSE_FLOATS, (slot + 1) * POSE_FLOATS)).toEqual(Float32Array.from(expected));
+    }
+    // Two seconds of walking take some enemies past a whole gait cycle, so the wrap is exercised.
+    expect(wrapped).toBeGreaterThan(0);
   });
 
   it('counts afresh on every pack', () => {

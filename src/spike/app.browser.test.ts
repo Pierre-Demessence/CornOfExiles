@@ -116,9 +116,9 @@ describe('the spike page on this machine\'s WebGPU device', () => {
     expect(result.counted).toBe(true);
   });
 
-  it('draws the crowd in six draws whatever its size: three kinds, in the view and the shadow pass (AC6)', async () => {
-    const runOf = async (crowd: number): Promise<RunResult> => {
-      const result = resultOf(await mount(`?${SHORT}&crowd=${crowd}&labels=0&effects=0`).outcome);
+  it('draws the crowd in six draws whatever its size and way: three kinds, in the view and the shadow pass (AC6)', async () => {
+    const runOf = async (crowd: number, way = 'cpu'): Promise<RunResult> => {
+      const result = resultOf(await mount(`?${SHORT}&crowd=${crowd}&labels=0&effects=0&way=${way}`).outcome);
       handle?.dispose();
       handle = undefined;
       return result;
@@ -126,6 +126,7 @@ describe('the spike page on this machine\'s WebGPU device', () => {
     const none = await runOf(0);
     const few = await runOf(30);
     const full = await runOf(300);
+    const fullGpu = await runOf(300, 'gpu');
 
     expect(none.counts.frameTriangles).toBe(BARE_TRIANGLES + MARKER_TRIANGLES);
     const added = (run: RunResult, count: 'frameDraws' | 'frameTriangles'): number => (run.counts[count] ?? Number.NaN) - (none.counts[count] ?? Number.NaN);
@@ -133,6 +134,8 @@ describe('the spike page on this machine\'s WebGPU device', () => {
     expect(added(full, 'frameDraws')).toBe(6);
     expect(added(few, 'frameTriangles')).toBe(crowdTriangles(30));
     expect(added(full, 'frameTriangles')).toBe(crowdTriangles(300));
+    expect(added(fullGpu, 'frameDraws')).toBe(6);
+    expect(added(fullGpu, 'frameTriangles')).toBe(crowdTriangles(300));
   });
 
   it('draws a cleared canvas only for the sync check, and echoes the switches in its result', async () => {
