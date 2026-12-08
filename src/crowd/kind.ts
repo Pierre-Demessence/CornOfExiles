@@ -100,3 +100,11 @@ export function cutLadder(kind: CrowdKind, first: 'detail' | 'pieces'): Cut[] {
   }
   return rungs;
 }
+
+/** The cut after `step` rungs of a kind's ladder: full at 0, and the ladder's last cut from its length on. */
+export function cutAt(kind: CrowdKind, step: number, first: 'detail' | 'pieces'): Cut {
+  if (step <= 0)
+    return FULL;
+  const rungs = cutLadder(kind, first);
+  return rungs[Math.min(step, rungs.length) - 1]!;
+}

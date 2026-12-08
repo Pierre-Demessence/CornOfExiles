@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
-import { buildKind, FULL } from '@/crowd/kind';
+import { buildKind, cutAt } from '@/crowd/kind';
 import { CROWD_KINDS } from '@/crowd/kinds';
 import { MARKER_TRIANGLES } from '@/crowd/marker';
 import { kindCounts } from '@/crowd/pack';
@@ -47,16 +47,16 @@ const ITEM_TRIANGLES = 500 * GEM_TRIANGLES;
 /** The five spell fields, drawn once. */
 const FIELDS_TRIANGLES = 5 * FIELD_TRIANGLES;
 
-/** The triangles a crowd of `crowd` adds to a frame, from the kinds' builders. */
-function crowdTriangles(crowd: number): number {
+/** The triangles a crowd of `crowd` adds to a frame, from the kinds' builders, each cut by `cut` rungs of its ladder. */
+function crowdTriangles(crowd: number, cut = 0): number {
   const counts = kindCounts(crowd);
-  return CROWD_PASSES * CROWD_KINDS.reduce((sum, kind, index) => sum + counts[index]! * buildKind(kind, FULL).triangles, 0);
+  return CROWD_PASSES * CROWD_KINDS.reduce((sum, kind, index) => sum + counts[index]! * buildKind(kind, cutAt(kind, cut, 'pieces')).triangles, 0);
 }
 
-/** The moving pieces a crowd of `crowd` draws over both passes. */
-function crowdPieces(crowd: number): number {
+/** The moving pieces a crowd of `crowd` draws over both passes, each kind cut by `cut` rungs of its ladder. */
+function crowdPieces(crowd: number, cut = 0): number {
   const counts = kindCounts(crowd);
-  return CROWD_PASSES * CROWD_KINDS.reduce((sum, kind, index) => sum + counts[index]! * buildKind(kind, FULL).pieces, 0);
+  return CROWD_PASSES * CROWD_KINDS.reduce((sum, kind, index) => sum + counts[index]! * buildKind(kind, cutAt(kind, cut, 'pieces')).pieces, 0);
 }
 
 function resultOf(outcome: Outcome): RunResult {
@@ -148,6 +148,22 @@ describe('the spike page on this machine\'s WebGPU device', () => {
     expect(added(full, 'frameTriangles')).toBe(crowdTriangles(300));
     expect(added(fullGpu, 'frameDraws')).toBe(6);
     expect(added(fullGpu, 'frameTriangles')).toBe(crowdTriangles(300));
+  });
+
+  it('cuts every kind by `cut` rungs of its ladder, in either way, and counts what is left (AC13)', async () => {
+    for (const way of ['cpu', 'gpu']) {
+      for (const cut of [1, 99]) {
+        const result = resultOf(await mount(`?${SHORT}&cut=${cut}&labels=0&effects=0&way=${way}`).outcome);
+        handle?.dispose();
+        handle = undefined;
+        expect(result.switches.cut).toBe(cut);
+        expect(result.counts.crowdPieces).toBe(crowdPieces(300, cut));
+        expect(result.counts.crowdTriangles).toBe(crowdTriangles(300, cut));
+        expect(result.counts.frameTriangles).toBe(BARE_TRIANGLES + MARKER_TRIANGLES + crowdTriangles(300, cut));
+      }
+    }
+    expect(crowdPieces(300, 99)).toBeLessThan(crowdPieces(300, 1));
+    expect(crowdPieces(300, 1)).toBeLessThan(crowdPieces(300));
   });
 
   it('keeps every enemy, every label and each field in view, and logs the worst frame and the crowd\'s numbers (AC5)', async () => {
@@ -246,7 +262,7 @@ describe('the spike page on this machine\'s WebGPU device', () => {
   it('draws a cleared canvas only for the sync check, and echoes the switches in its result', async () => {
     const result = resultOf(await mount(`?${SHORT}&clear=1&crowd=0&labels=0&effects=0&seed=3`).outcome);
 
-    expect(result.switches).toEqual({ crowd: 0, effects: false, labels: false, seed: 3 });
+    expect(result.switches).toEqual({ crowd: 0, cut: 0, effects: false, labels: false, seed: 3 });
     expect(result.medianFps).toBeGreaterThan(0);
     // Only the background's one triangle: the ground is not in the scene.
     expect(result.counts.frameTriangles).toBe(1);

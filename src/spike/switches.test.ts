@@ -12,7 +12,7 @@ describe('parseSwitches', () => {
       run: false,
       stats: true,
       timing: 'deltas',
-      values: { crowd: 300, effects: true, labels: true, seed: 1 },
+      values: { crowd: 300, cut: 0, effects: true, labels: true, seed: 1 },
       warmupS: DEFAULT_WARMUP_S,
       way: 'cpu',
     });
@@ -21,14 +21,14 @@ describe('parseSwitches', () => {
   });
 
   it('reads every switch of the page', () => {
-    const switches = parseSwitches('?way=gpu&crowd=0&labels=0&effects=0&seed=7&stats=1&timing=split&run=1&warmup=0.5&measure=2&clear=1');
+    const switches = parseSwitches('?way=gpu&crowd=0&cut=4&labels=0&effects=0&seed=7&stats=1&timing=split&run=1&warmup=0.5&measure=2&clear=1');
     expect(switches).toMatchObject({
       clear: true,
       measureS: 2,
       run: true,
       stats: true,
       timing: 'split',
-      values: { crowd: 0, effects: false, labels: false, seed: 7 },
+      values: { crowd: 0, cut: 4, effects: false, labels: false, seed: 7 },
       warmupS: 0.5,
       way: 'gpu',
     });
@@ -48,6 +48,7 @@ describe('parseSwitches', () => {
     ['?timing=fast', /timing must be/],
     ['?crowd=-1', /crowd must be/],
     ['?crowd=1.5', /crowd must be/],
+    ['?cut=-1', /cut must be/],
     ['?labels=yes', /labels must be 0 or 1/],
     ['?run=1&measure=0', /measure must be more than 0/],
     ['?warmup=abc', /warmup must be a number/],

@@ -10,6 +10,8 @@ import type { FieldsCover } from '@/effects/fields';
 import type { CameraView } from '@/world/camera-rig';
 import type { TickContext } from '@/world/context';
 
+import { cutAt } from '@/crowd/kind';
+import { CROWD_KINDS } from '@/crowd/kinds';
 import { createMarkerPass } from '@/crowd/marker';
 import { kindCounts } from '@/crowd/pack';
 import { CrowdPass } from '@/crowd/pass';
@@ -146,7 +148,7 @@ export function mountSpike(root: HTMLElement, search: string, options: SpikeOpti
     scene.background = new Color('#101216');
     const sun = createSun();
     // The cleared canvas of the sync check draws nothing: no ground, no crowd, no marker.
-    const crowd = switches.clear ? undefined : new CrowdPass(kindCounts(switches.values.crowd), switches.way);
+    const crowd = switches.clear ? undefined : new CrowdPass(kindCounts(switches.values.crowd), switches.way, CROWD_KINDS.map(kind => cutAt(kind, switches.values.cut, 'pieces')));
     const marker = switches.clear ? undefined : createMarkerPass();
     const fieldPass = spike.fields.length > 0 ? createFieldPass() : undefined;
     const gems = spike.items.length > 0 ? createGems(spike.world, spike.items) : undefined;
@@ -173,7 +175,7 @@ export function mountSpike(root: HTMLElement, search: string, options: SpikeOpti
     cleanups.push(() => readout?.dispose());
 
     // eslint-disable-next-line no-console -- the plan has the page log the chip, the backend and the counts.
-    console.info(`spike: backend webgpu, chip ${chip.vendor} ${chip.architecture} (${chip.description || chip.device}), timestamp-query ${timestampQuery}, way ${switches.way}, crowd ${switches.values.crowd}`);
+    console.info(`spike: backend webgpu, chip ${chip.vendor} ${chip.architecture} (${chip.description || chip.device}), timestamp-query ${timestampQuery}, way ${switches.way}, crowd ${switches.values.crowd}, cut ${switches.values.cut}`);
 
     // A sync-on run needs GPU time; a chip without it cannot give a counted run.
     const noGpuTime = split && !timestampQuery;

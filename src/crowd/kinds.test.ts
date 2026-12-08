@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import { ENEMY_KINDS } from '@/world/kinds';
 
-import { buildKind, cutLadder, FULL } from './kind';
+import { buildKind, cutAt, cutLadder, FULL } from './kind';
 import { CROWD_KINDS, PLANNED } from './kinds';
 import { MAX_DEPTH } from './motion';
 
@@ -74,6 +74,17 @@ describe('the cut ladders (AC13)', () => {
           expect(rungs[i]!.triangles).toBeLessThanOrEqual(rungs[i - 1]!.triangles);
         }
       }
+    });
+  }
+
+  for (const kind of CROWD_KINDS) {
+    it(`takes the ${kind.name}'s cut by rungs: full at 0, then the ladder, then its last rung for good`, () => {
+      const ladder = cutLadder(kind, 'pieces');
+      expect(cutAt(kind, 0, 'pieces')).toEqual(FULL);
+      expect(cutAt(kind, 1, 'pieces')).toEqual(ladder[0]);
+      expect(cutAt(kind, ladder.length, 'pieces')).toEqual(ladder.at(-1));
+      expect(cutAt(kind, 99, 'pieces')).toEqual(ladder.at(-1));
+      expect(cutAt(kind, 1, 'detail')).toEqual(cutLadder(kind, 'detail')[0]);
     });
   }
 });

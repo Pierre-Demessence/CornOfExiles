@@ -308,6 +308,7 @@ export type Verdict = 'fail' | 'not counted' | 'pass';
 export interface TableRow {
   'chip': string;
   'cost off': string;
+  'cut': number | string;
   'low 1% (fps)': number | string;
   'margin (ms)': number | string;
   'run': RunId;
@@ -330,6 +331,7 @@ export function tableRows(lines: RunLine[]): TableRow[] {
   return lines.map(line => ({
     'chip': line.chip.name,
     'cost off': line.costOff ?? '-',
+    'cut': line.switches === null ? '-' : line.switches.cut,
     'low 1% (fps)': line.low1Fps === null ? '-' : round(line.low1Fps, 1),
     'margin (ms)': line.margin === null ? '-' : round(line.margin, 2),
     'run': line.run,
@@ -451,7 +453,7 @@ export interface BenchOptions {
   ways: Way[];
 }
 
-const SWITCH_NAMES = new Set(['crowd', 'effects', 'labels', 'seed']);
+const SWITCH_NAMES = new Set(['crowd', 'cut', 'effects', 'labels', 'seed']);
 
 function list<T extends string>(value: string | undefined, allowed: readonly T[], what: string): T[] {
   if (value === undefined)

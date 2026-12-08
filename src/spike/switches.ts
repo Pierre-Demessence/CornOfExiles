@@ -79,6 +79,7 @@ export function parseSwitches(search: string): Switches {
     timing,
     values: {
       crowd: integer(params, 'crowd', 300),
+      cut: integer(params, 'cut', 0),
       effects: flag(params, 'effects', true),
       labels: flag(params, 'labels', true),
       seed: integer(params, 'seed', 1),

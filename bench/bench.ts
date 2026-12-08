@@ -42,7 +42,7 @@ import {
 // The bench CLI: `npm run bench -- [options]`. Every option narrows; none is needed.
 //   --run rtx,rtx-slow,igpu   which runs: the RTX 4080 at full speed and slowed 4x (gated), the integrated chip (recorded)
 //   --way cpu,gpu             which ways of animating enemies
-//   --switches crowd=0,labels=0,effects=0   page switches (crowd, labels, effects, seed), commas or ampersands
+//   --switches crowd=0,labels=0,effects=0   page switches (crowd, cut, labels, effects, seed), commas or ampersands
 //   --warmup <s> --measure <s>   phase lengths in seconds (5 and 30 by default)
 // A gated run that fails is repeated once per cost it had on (crowd, labels, effects), with that cost off, and the
 // summary says which removal passes.

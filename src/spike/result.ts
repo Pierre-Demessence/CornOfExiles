@@ -15,6 +15,8 @@ export interface Chip {
 
 export interface SwitchValues {
   crowd: number;
+  /** How many rungs of each kind's pieces-first cut ladder the crowd is cut by (0: full); past a kind's last rung, its last. */
+  cut: number;
   effects: boolean;
   labels: boolean;
   seed: number;

@@ -51,7 +51,7 @@ function result(overrides: Partial<RunResult> = {}): RunResult {
     measureMs: 30_000,
     medianFps: 95,
     reasons: [],
-    switches: { crowd: 300, effects: true, labels: true, seed: 1 },
+    switches: { crowd: 300, cut: 0, effects: true, labels: true, seed: 1 },
     timestampQuery: true,
     timing: 'deltas',
     timingNote: null,
@@ -226,13 +226,18 @@ describe('margin and table', () => {
   it('lists each run and way with its 1% low, verdict and margin', () => {
     const rows = tableRows([line('rtx', 'cpu', 100), line('rtx-slow', 'gpu', 25)]);
     expect(rows).toHaveLength(2);
-    expect(rows[0]).toMatchObject({ 'low 1% (fps)': 100, 'margin (ms)': 6.67, 'run': 'rtx', 'target (fps)': 60, 'verdict': 'pass', 'way': 'cpu' });
+    expect(rows[0]).toMatchObject({ 'cut': 0, 'low 1% (fps)': 100, 'margin (ms)': 6.67, 'run': 'rtx', 'target (fps)': 60, 'verdict': 'pass', 'way': 'cpu' });
     expect(rows[1]).toMatchObject({ 'margin (ms)': -6.67, 'run': 'rtx-slow', 'target (fps)': 30, 'verdict': 'fail', 'way': 'gpu' });
+  });
+
+  it('shows the cut a run had', () => {
+    const cut = line('rtx-slow', 'cpu', 25, { switches: { crowd: 300, cut: 3, effects: true, labels: true, seed: 1 } });
+    expect(tableRows([cut])[0]).toMatchObject({ cut: 3 });
   });
 
   it('shows a run that did not run, with no numbers', () => {
     const rows = tableRows([notRunLine(context('igpu', 'cpu'), 'no adapter')]);
-    expect(rows[0]).toMatchObject({ 'low 1% (fps)': '-', 'margin (ms)': '-', 'run': 'igpu', 'verdict': 'not counted' });
+    expect(rows[0]).toMatchObject({ 'cut': '-', 'low 1% (fps)': '-', 'margin (ms)': '-', 'run': 'igpu', 'verdict': 'not counted' });
   });
 });
 
@@ -282,7 +287,7 @@ describe('winner', () => {
 describe('a failing gated run, repeated with one cost off (AC10)', () => {
   it('repeats a counted gated run that fails, once per cost it had on', () => {
     expect(repeatsFor(line('rtx', 'cpu', 50))).toEqual(['crowd', 'labels', 'effects']);
-    expect(repeatsFor(line('rtx-slow', 'gpu', 20, { switches: { crowd: 0, effects: true, labels: false, seed: 1 } }))).toEqual(['effects']);
+    expect(repeatsFor(line('rtx-slow', 'gpu', 20, { switches: { crowd: 0, cut: 0, effects: true, labels: false, seed: 1 } }))).toEqual(['effects']);
   });
 
   it('does not repeat a passing run, a run that does not count, the recorded chip\'s run or a repeat', () => {
@@ -294,8 +299,8 @@ describe('a failing gated run, repeated with one cost off (AC10)', () => {
   });
 
   it('reads the costs a run had on from its switches', () => {
-    expect(costsOn({ crowd: 300, effects: true, labels: true, seed: 1 })).toEqual(['crowd', 'labels', 'effects']);
-    expect(costsOn({ crowd: 0, effects: false, labels: true, seed: 1 })).toEqual(['labels']);
+    expect(costsOn({ crowd: 300, cut: 0, effects: true, labels: true, seed: 1 })).toEqual(['crowd', 'labels', 'effects']);
+    expect(costsOn({ crowd: 0, cut: 0, effects: false, labels: true, seed: 1 })).toEqual(['labels']);
   });
 
   it('turns one cost off in the bench\'s switches, keeping the others', () => {
@@ -344,6 +349,7 @@ describe('options and the page URL', () => {
     expect(() => parseBenchArgs(['--run', 'gtx'])).toThrow(/Unknown run/);
     expect(() => parseBenchArgs(['--way', 'both'])).toThrow(/Unknown way/);
     expect(() => parseBenchArgs(['--switches', 'timing=split'])).toThrow(/Unknown switch/);
+    expect(parseBenchArgs(['--switches', 'cut=99']).switches).toBe('cut=99');
     expect(() => parseBenchArgs(['--measure=-1'])).toThrow(/seconds/);
     expect(() => parseBenchArgs(['--nope'])).toThrow();
   });
