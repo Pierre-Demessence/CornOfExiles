@@ -164,7 +164,7 @@ describe('aC7: the script of a seeded world', () => {
   }, 60_000);
 
   // Measured from 10 to 15 s: 2% of the crowd ever strides (seeds 1 to 3), and 46% to 57% creep at any moment. The
-  // pressed crowd does not stride: most of it stands in the pile, which is what the look check of M1.7 will show.
+  // pressed crowd does not stride: most of it stands in the pile, which is what the spike page shows.
   it.each(SEEDS)('has part of the pressed crowd creeping at any moment, and a few striding (seed %i)', (seed) => {
     const seen = watch(makeWorld({ seed }), 15, () => 1000 / 60);
     expect(seen.creepingShare).toBeGreaterThan(0.3);

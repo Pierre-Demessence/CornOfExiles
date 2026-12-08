@@ -1,6 +1,6 @@
 # Speed
 
-How the game's speed is measured, what M1 measured, and how much an enemy may cost. Read it before changing how enemies, labels or spell effects are drawn or moved, and before adding one that costs more than the budget below.
+How the game's speed is measured, what the stack check measured, and how much an enemy may cost. Read it before changing how enemies, labels or spell effects are drawn or moved, and before adding one that costs more than the budget below.
 
 ## The target
 
@@ -20,7 +20,7 @@ The margin says how many milliseconds a frame has left: `1000 ÷ target fps − 
 
 Speed numbers are only comparable on the same chip, in a visible window, with nothing else loading the card. The PC has a discrete chip (RTX 4080) and an integrated one (Intel UHD 770); a browser can pick the weaker one, and the bench forces the choice.
 
-## What M1 measured
+## What the stack check measured
 
 Lines of 2026-12-08 in `bench/results.jsonl`, 300 enemies, 500 labels, five effects, seed 1:
 
@@ -47,7 +47,7 @@ Those runs used the first movement code. The code that replaced it costs 0.82 ms
 
 ## The enemy budget
 
-M2's enemies stay within this, or are measured again first:
+Enemies stay within this, or are measured again first:
 
 | Kind | Moving pieces | Triangles | Radius |
 | --- | --- | --- | --- |
@@ -57,4 +57,4 @@ M2's enemies stay within this, or are measured again first:
 
 300 enemies (100 of each), drawn twice per frame (the view and the sun's shadow), make 8,600 pieces and 1,526,800 triangles per frame. An enemy is a set of rigid shapes, each turned about its joint, drawn in one batch per kind (D4). The cost that matters to the game's logic is the main thread: steering and pushing 300 enemies apart takes 0.82 ms per frame in Node, and the world step runs on the same thread as the labels.
 
-M2.3 replaces the stand-in labels. Measure again with the real ones: in M1 they are what the slowed run pays for next to the crowd.
+M2.3 replaces the stand-in labels. Measure again with the real ones: in the stack check they are what the slowed run pays for next to the crowd.

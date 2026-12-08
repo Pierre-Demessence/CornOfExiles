@@ -2,23 +2,7 @@
 
 Next ID: M3
 
-Milestones in order. M1 gates the rest: no gameplay is built before it passes. The slices of M2 run in order, and each leaves a build that runs.
-
-## M1 Stack check
-
-A spike page on the stack of D1 draws more than the density of [design/overview.md](design/overview.md) asks for, to leave room for the game's own logic:
-
-- 300 enemies, three times the target. Each is an entity of the engine's world, built by code (D2), in a few kinds. Each has at least six moving pieces (separate shapes, or the bones of a skeleton) and at least a thousand triangles (the flat faces its model is drawn with), more where a good look needs it. M1's plan states each kind's numbers and the spike uses them; they are the budget for M2's enemies, and a richer enemy, a different body type, or one animated another way, is measured again first. Each plays a walk, an attack and a hit reaction, the last two triggered by the script. They chase a moving target on a scripted path, from a fixed seed, and push each other apart. They are drawn in batches, not as one scene object per enemy or per piece.
-- 500 floor-item labels as HTML (D3). They are plain test boxes, since the layout is chosen later. They follow their items on screen and are kept from covering each other's text.
-- Five big see-through spell effects, overlapping, each covering a fifth of the screen.
-
-The canvas is 3840×2160 whatever the monitor. M1's plan names at least two ways to animate and draw the enemies, which differ in method and not in look. For example: the CPU writes the matrix of every moving piece each frame, or the vertex shader computes the motion from a few values per enemy.
-
-The page runs in a visible browser window, since headless has its own frame clock, with nothing else loading the graphics card (CorniSand's idle check can be reused, see [stack-evidence](technical/references/stack-evidence.md)). It logs the graphics chip the browser uses and the triangles and moving pieces it draws, and reads frame times as the speed target says. The dev PC's displays run at 60 and 75 Hz, which cap what a page reads, so the page turns the display's sync off; where the browser will not, it reads the graphics card's time per frame and the processor's, and takes the larger. It has a switch for each cost (crowd, labels, effects), so a failing run can name its cost. The two gated runs also record how many milliseconds per frame their 1% low leaves under the target (1000 ÷ the target's fps, minus 1000 ÷ the 1% low), a margin that the game's logic and the look share.
-
-Three runs, each with every way of animating the enemies: the discrete card at full speed, the discrete card with the CPU slowed 4×, and the integrated chip at full speed. The third run is recorded, not gated: it shows the graphics side on a weak machine.
-
-Done when at least one way of animating the enemies meets the speed target in the first two runs; M2 uses the way that leaves the most margin in its tighter gated run (the smaller of its two margins). If none does, the switches name the failing cost and nothing else is built before it is resolved. A failing crowd is made cheaper first: fewer pieces or triangles down to the minimum set for the enemies, a cheaper body type, or another way of animating it, and the runs repeat; D2 is reopened only if the cheapest body type at the minimum still fails. Failing labels reopen D3 and failing effects D1.
+Milestones in order. The slices of M2 run in order, and each leaves a build that runs.
 
 ## M2 Prototype loop
 
@@ -32,7 +16,7 @@ Done when the hero walks to any clicked point, the camera follows, and the speed
 
 ### M2.2 Enemies and combat
 
-A spawner sends waves of 100 or more enemies that chase, surround and hit the hero. The enemies keep to the budget M1 set, or are measured again first. The hero has an automatic attack and a few skills on keys, with different effect shapes (at least a projectile and a big see-through area effect). A HUD shows the hero's life and the skills with their cooldowns.
+A spawner sends waves of 100 or more enemies that chase, surround and hit the hero. The enemies keep to the budget in [speed](technical/speed.md), or are measured again first. The hero has an automatic attack and a few skills on keys, with different effect shapes (at least a projectile and a big see-through area effect). A HUD shows the hero's life and the skills with their cooldowns.
 
 Done when 100 or more enemies are inside the camera view at the same time, the hero kills them with the attack and the skills, and the speed target holds while five big see-through effects play at once (a skill cast several times counts).
 

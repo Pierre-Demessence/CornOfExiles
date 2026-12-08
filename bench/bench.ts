@@ -46,8 +46,7 @@ import {
 //   --warmup <s> --measure <s>   phase lengths in seconds (5 and 30 by default)
 // A gated run that fails is repeated once per cost it had on (crowd, labels, effects), with that cost off, and the
 // summary says which removal passes.
-// It refuses while Wallpaper Engine runs or the RTX 4080 is busy. The plan is docs/plans/m1-stack-check.md (Bench,
-// Reading frame times); the speed rules are in docs/technical/speed.md once M1.7 writes it.
+// It refuses while Wallpaper Engine runs or the RTX 4080 is busy. The speed rules are in docs/technical/speed.md.
 
 const ROOT = resolve(import.meta.dirname, '..');
 const LOG = join(ROOT, 'bench', 'results.jsonl');
