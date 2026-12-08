@@ -3,19 +3,20 @@ import type { EntityId } from '@pierre/ecs';
 import { EcsWorld, Scheduler } from '@pierre/ecs';
 import { Camera3DDef, makeCamera3D, makeCameraRigSystem, makeOrbitRig, OrbitRigDef } from '@pierre/ecs/modules/camera-3d';
 import { makeVelocityIntegration3DSystem } from '@pierre/ecs/modules/motion-3d';
-import { ContinuousHashGrid2D } from '@pierre/ecs/modules/spatial';
 import { Position3DDef, Rotation3DDef, Velocity3DDef } from '@pierre/ecs/modules/transform-3d';
 
 import type { TickContext } from './context';
 
 import { CAMERA_DISTANCE_M, CAMERA_FOV_DEG, CAMERA_PITCH_DEG } from './camera-rig';
+import { columnStoreOf, slotIn } from './columns';
 import { CameraTag, ClockDef, EnemyDef, EnemyTag, FieldDef, ItemDef, PathWalkerDef, PoseDef, TargetTag } from './components';
+import { EnemyGrid } from './enemy-grid';
 import { makeFieldFollowSystem, spawnFields } from './fields';
 import { makePoseSystem } from './pose';
 import { makePushApartSystem } from './push-apart';
 import { makeScriptSystem } from './script';
 import { ITEM_COUNT, spawnEnemies, spawnItems, stableArea } from './spawn';
-import { GRID_CELL_M, makeSteeringSystem } from './steering';
+import { makeSteeringSystem } from './steering';
 import { makeClockSystem, makeTargetPathSystem } from './target';
 
 export interface SpikeWorldOptions {
@@ -104,11 +105,13 @@ export function createSpikeWorld(viewportW: number, viewportH: number, options: 
   const items = options.items ? spawnItems(world, options.seed, ITEM_COUNT, stableArea(viewportW, viewportH, ITEM_EDGE_M, ITEM_SIDE_SHARE), viewportW, viewportH) : [];
   const fields = options.effects ? spawnFields(world, viewportW, viewportH) : [];
 
-  const grid = new ContinuousHashGrid2D(GRID_CELL_M);
+  // The grid holds each enemy's row in the Enemy store: a neighbour it finds reaches its columns with no lookup.
+  const grid = new EnemyGrid();
+  const enemyRows = columnStoreOf(world, EnemyDef);
   const positions = world.getStore(Position3DDef);
   for (const id of enemies) {
     const { x, z } = positions.get(id)!;
-    grid.add(id, x, z);
+    grid.add(slotIn(enemyRows, id), x, z);
   }
 
   const scheduler = new Scheduler<TickContext>();
@@ -120,7 +123,7 @@ export function createSpikeWorld(viewportW: number, viewportH: number, options: 
   scheduler.add(makeSteeringSystem(target, grid));
   scheduler.add(makeVelocityIntegration3DSystem<TickContext>({
     name: 'enemy-move',
-    onMove: (_ctx, id, prev, next) => grid.move(id, prev.x, prev.z, next.x, next.z),
+    onMove: (_ctx, id, prev, next) => grid.move(slotIn(enemyRows, id), prev.x, prev.z, next.x, next.z),
     runAfter: ['enemy-steer'],
     tag: EnemyTag,
   }));

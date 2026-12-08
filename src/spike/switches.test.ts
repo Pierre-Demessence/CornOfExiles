@@ -4,7 +4,7 @@ import { SpikeFailure } from './failure';
 import { DEFAULT_MEASURE_S, DEFAULT_WARMUP_S, parseSwitches } from './switches';
 
 describe('parseSwitches', () => {
-  it('has the plan\'s defaults: the cpu way, 300 enemies, everything on, a readout, no run', () => {
+  it('has the plan\'s defaults: the gpu way, 300 enemies, everything on, a readout, no run', () => {
     expect(parseSwitches('')).toEqual({
       calibrate: false,
       clear: false,
@@ -14,7 +14,7 @@ describe('parseSwitches', () => {
       timing: 'deltas',
       values: { crowd: 300, cut: 0, effects: true, labels: true, seed: 1 },
       warmupS: DEFAULT_WARMUP_S,
-      way: 'cpu',
+      way: 'gpu',
     });
     expect(DEFAULT_WARMUP_S).toBe(5);
     expect(DEFAULT_MEASURE_S).toBe(30);

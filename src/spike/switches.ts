@@ -60,7 +60,7 @@ function seconds(params: URLSearchParams, name: string, fallback: number): numbe
 /** Reads the page's URL switches (`?way=gpu&crowd=0&run=1`). A bad value throws a `SpikeFailure`. */
 export function parseSwitches(search: string): Switches {
   const params = new URLSearchParams(search);
-  const way = params.get('way') ?? 'cpu';
+  const way = params.get('way') ?? 'gpu';
   if (way !== 'cpu' && way !== 'gpu')
     bad(`way must be cpu or gpu, not "${way}".`);
   const timing = params.get('timing') ?? 'deltas';

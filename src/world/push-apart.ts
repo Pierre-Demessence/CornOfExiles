@@ -1,13 +1,14 @@
-import type { EntityId, SchedulableSystem } from '@pierre/ecs';
-import type { ContinuousHashGrid2D } from '@pierre/ecs/modules/spatial';
+import type { SchedulableSystem } from '@pierre/ecs';
 
 import { Position3DDef } from '@pierre/ecs/modules/transform-3d';
 
 import type { TickContext } from './context';
+import type { EnemyGrid } from './enemy-grid';
 
-import { columnStoreOf, slotIn } from './columns';
-import { EnemyDef, EnemyTag } from './components';
-import { INTERACT_M } from './steering';
+import { columnStoreOf } from './columns';
+import { EnemyDef } from './components';
+import { EnemyRows } from './enemy-rows';
+import { INTERACT_M, SQUARE_SLACK } from './steering';
 
 /** At most this many passes run each frame. */
 export const PUSH_PASSES = 4;
@@ -21,13 +22,18 @@ const RELAX = 1.4;
  * the two centres until they touch, the lighter one (the smaller radius) moving further. The grid is kept in step as
  * enemies move.
  */
-export function makePushApartSystem(grid: ContinuousHashGrid2D): SchedulableSystem<TickContext> {
-  const near: EntityId[] = [];
+export function makePushApartSystem(grid: EnemyGrid): SchedulableSystem<TickContext> {
+  const rows = new EnemyRows();
+  let near = new Int32Array(0);
   return {
     name: 'push-apart',
     runAfter: ['enemy-move'],
     run(ctx) {
       const { world } = ctx;
+      const count = rows.refresh(world);
+      if (near.length < count)
+        near = new Int32Array(count);
+      const { position: positionSlot } = rows;
       const positions = columnStoreOf(world, Position3DDef);
       const enemies = columnStoreOf(world, EnemyDef);
       const px = positions.column('x');
@@ -36,22 +42,23 @@ export function makePushApartSystem(grid: ContinuousHashGrid2D): SchedulableSyst
 
       for (let pass = 0; pass < PUSH_PASSES; pass++) {
         let worst = 0;
-        for (const id of world.getTag(EnemyTag)) {
-          const pi = slotIn(positions, id);
-          const ei = slotIn(enemies, id);
-          near.length = 0;
-          for (const other of grid.queryRect(px[pi]! - INTERACT_M, pz[pi]! - INTERACT_M, px[pi]! + INTERACT_M, pz[pi]! + INTERACT_M)) {
-            // Each pair once: the enemy with the lower slot handles it.
-            if (slotIn(enemies, other) > ei)
-              near.push(other);
-          }
-          for (const other of near) {
-            const pj = slotIn(positions, other);
-            const ej = slotIn(enemies, other);
+        for (let ei = 0; ei < count; ei++) {
+          const pi = positionSlot[ei]!;
+          const found = grid.collect(px[pi]! - INTERACT_M, pz[pi]! - INTERACT_M, px[pi]! + INTERACT_M, pz[pi]! + INTERACT_M, near);
+          for (let k = 0; k < found; k++) {
+            const ej = near[k]!;
+            // Each pair once: the enemy with the lower row handles it.
+            if (ej <= ei)
+              continue;
+            const pj = positionSlot[ej]!;
             const ri = radii[ei]!;
             const rj = radii[ej]!;
             let dx = px[pj]! - px[pi]!;
             let dz = pz[pj]! - pz[pi]!;
+            // Most of what the grid returns is clear of the enemy: skip it before the exact distance, which `Math.hypot` makes slow.
+            const touching = ri + rj;
+            if (dx * dx + dz * dz > touching * touching + SQUARE_SLACK)
+              continue;
             let dist = Math.hypot(dx, dz);
             const overlap = ri + rj - dist;
             if (overlap <= 0)
@@ -79,8 +86,8 @@ export function makePushApartSystem(grid: ContinuousHashGrid2D): SchedulableSyst
             pz[pi] = fromIz - nz * moveI;
             px[pj] = fromJx + nx * moveJ;
             pz[pj] = fromJz + nz * moveJ;
-            grid.move(id, fromIx, fromIz, px[pi], pz[pi]);
-            grid.move(other, fromJx, fromJz, px[pj], pz[pj]);
+            grid.move(ei, fromIx, fromIz, px[pi], pz[pi]);
+            grid.move(ej, fromJx, fromJz, px[pj], pz[pj]);
           }
         }
         if (worst <= SETTLED_SHARE)

@@ -1,6 +1,6 @@
 # Decisions
 
-Next ID: D4
+Next ID: D5
 
 Decisions where a reader of the code would ask "why this way and not X?" and
 the answer is not in the code, a comment or `AGENTS.md`. A few lines each: the
@@ -39,3 +39,13 @@ The inventory, the equipment screen, tooltips, the HUD and the floor-item labels
 Why: the browser gives text, layout, hover and click for free, and UI is where a web stack is strongest.
 
 Rejected: drawing text and UI inside the 3D scene (signed-distance-field text, a WebGL UI layer). It is more work, and hover, click and text layout have to be rebuilt.
+
+## D4 Enemies are rigid parts, drawn in one batch per kind and animated on the GPU
+
+An enemy is a set of separate shapes made by code, each turned whole about its joint. A kind's pieces are merged into one geometry and all its enemies are drawn in one draw call per kind, so the draw count does not grow with the crowd. The vertex shader works out each piece's pose from eight values per enemy (the `gpu` way); the numbers it may cost are in [speed](technical/speed.md).
+
+Why: M1 measured it on the RTX 4080: 300 enemies, 500 labels and five effects keep a 1% low of 161 fps at full speed (the `cpu` way, where TypeScript writes every piece's matrix each frame, gives 151 fps). The two ways look the same and their gap is small, so `gpu` wins on its larger full-speed margin and on its upload (300 × 32 bytes a frame against 4,300 × 48). With the processor slowed 4× both give 27 fps against the target of 30, and neither the way nor the enemies' detail changes that: the main thread's work does (movement and the label overlay).
+
+Rejected: a smooth body bent by a skeleton (judged costlier, not measured: [stack-evidence](technical/references/stack-evidence.md)), and animation baked into textures (not measured). Either is measured first if the rigid look falls short.
+
+Reopen it when M2 adds the real labels and the slowed run is measured again: a miss that names the crowd reopens D2, and one that names the labels reopens D3.
